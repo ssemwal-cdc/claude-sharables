@@ -110,9 +110,12 @@ Covered:
                            sets __dashOK, inline and CDN.
  27. Shell assets        - shared_blocks' verdict check fails a shell (data-dash= tags) that
                            has no dashboard.js beside it.
- 28. Pinned shell       - a shipped pinned shell, published without --inline, carries exactly
+ 28. Pinned shell       - a shipped pinned shell, published with --cdn, carries exactly
                            its two CDN tags (integrity, crossorigin) and no asset bytes, at an
                            empty and a full-size queue. An --inline control holds the code.
+ 29. Default inline     - a shipped pinned shell, published with no flag, inlines its stylesheet
+                           and script: no data-dash tag, no CDN URL, every code line in the page.
+                           --inline publishes the same page byte for byte.
 
 Usage:  python3 scripts/test_skill_code.py
 Needs node on PATH for 1-3, 16, 18, 21 and 25; those are skipped with a notice if it is missing.
@@ -2605,20 +2608,21 @@ def test_guard_fires_in_widget_host():
               old != tpl and _guard_outcome(old, False, "complete")["now"] == 0)
 
 
-def _publish_page(root, stem, log, inline=True):
-    """Publish a log with the shell's assets beside it. `inline` (the default) passes --inline, so
-    the page carries both assets whatever the shell's pin: the --inline page the banner and guard
-    claims are about. inline=False publishes the shell as shipped, where a pinned shell keeps its
-    CDN tags. Returns the CompletedProcess and the built html, and removes its folder."""
+def _publish_page(root, stem, log, flags=("--inline",)):
+    """Publish a log with the shell's assets beside it, with `flags` on the command line. The
+    default, --inline, gives the page the banner and guard claims are about: both assets inline.
+    flags=() publishes the shell as shipped. The run's working directory is the copy's own folder,
+    so a flag the publish does not know cannot write a file into the repo.
+    Returns the CompletedProcess and the built html, and removes its folder."""
     d = tempfile.mkdtemp(dir=_run_folder())
     try:
         _copy_assets(root, d)
         with open(os.path.join(d, stem), "w", encoding="utf-8") as f:
             json.dump(log, f)
         out = os.path.join(d, "index.html")
-        flags = ["--inline"] if inline else []
-        r = subprocess.run([sys.executable, "-B", os.path.join(d, "publish_dashboard.py")] + flags + [out],
-                           capture_output=True, text=True, timeout=60)
+        r = subprocess.run([sys.executable, "-B", os.path.join(d, "publish_dashboard.py")]
+                           + list(flags) + [out],
+                           capture_output=True, text=True, timeout=60, cwd=d)
         html = open(out, encoding="utf-8").read() if os.path.exists(out) else ""
         return r, html
     finally:
@@ -2937,33 +2941,71 @@ def _is_pinned_cdn_tag(tag):
             and 'integrity="sha384-' in tag and 'crossorigin="anonymous"' in tag)
 
 
-def test_pinned_shell_publishes_cdn_tags():
-    """A pinned shell, published without --inline, carries exactly its two pinned CDN tags and
-    no asset bytes. It runs on the shipped shells, the way a user publishes them, at an empty
-    and a full-size queue. The --inline page of the same shell is the control: it carries no
-    data-dash tag and holds the code's own lines.
+def _shipped_cases():
+    """The two shipped shells: (name, plugin root, log file, a full-size log, an empty log)."""
+    return (("procore", PC, "_procore_review_log.json", _big_procore_log(), _EMPTY_PROCORE),
+            ("netsuite", NS, "_netsuite_review_log.json", _big_netsuite_log(), _EMPTY_NETSUITE))
 
-    Red on 51d5cb3, where the shipped shells are unpinned: the scope check names that cause and
-    the case stops there. The publish logic itself is shown red by a mutant on a scratch copy,
-    where the publish inlines a pinned tag.
-    """
-    for name, root, stem, full, empty in (
-            ("procore", PC, "_procore_review_log.json", _big_procore_log(), _EMPTY_PROCORE),
-            ("netsuite", NS, "_netsuite_review_log.json", _big_netsuite_log(), _EMPTY_NETSUITE)):
+
+def _pinned_shell_tags(name, root, pub):
+    """The scope every shipped-shell case checks first: the shell's two asset tags are pinned, so
+    each names a commit and holds no __PIN_ token. Returns the tags, or None when the scope fails."""
+    shell_tags = pub.ASSET_TAG.findall(_asset(root, "dashboard_template.html"))
+    pinned = len(shell_tags) == 2 and all("__PIN_" not in t for t in shell_tags)
+    check("%s pinned shell: the shipped shell's two asset tags carry no __PIN_ token" % name,
+          pinned, shell_tags)
+    return shell_tags if pinned else None
+
+
+def test_default_publish_inlines_shell():
+    """With no flag, a pinned shipped shell publishes its stylesheet and script inline: the page has
+    no data-dash tag and names no CDN URL, and every code line of the two assets is in the page.
+    --inline publishes the same page byte for byte. Runs at an empty and a full-size queue.
+
+    The guard's banner text names the bare host cdn.jsdelivr.net, so the URL check matches the
+    scheme and the host together, never the host alone."""
+    for name, root, stem, full, empty in _shipped_cases():
+        pub = _load_publish(root, "def_" + name)
+        if _pinned_shell_tags(name, root, pub) is None:
+            continue
+        lines = _asset_lines(root, pub)
+        check("%s default publish: the assets have code lines to look for" % name, len(lines) > 0)
+        for size, log in (("empty", empty), ("full", full)):
+            r, html = _publish_page(root, stem, log, flags=())
+            check("%s default publish (%s): runs with no flag" % (name, size),
+                  r.returncode == 0 and html != "", (r.stderr or r.stdout)[-200:])
+            if r.returncode != 0 or not html:
+                continue
+            tags = _data_dash_tags(html)
+            check("%s default publish (%s): the page has no data-dash tag" % (name, size),
+                  tags == 0, "%d data-dash tag(s)" % tags)
+            cdn = re.findall(r"https?://cdn\.jsdelivr\.net/\S*", html)
+            check("%s default publish (%s): the page names no CDN URL" % (name, size),
+                  not cdn, cdn[:1])
+            missing = [l for l in lines if l not in html]
+            check("%s default publish (%s): every code line of the stylesheet and script is inline"
+                  % (name, size), not missing, [l[:60] for l in missing][:1])
+            r2, inl = _publish_page(root, stem, log, flags=("--inline",))
+            check("%s --inline (%s): publish runs" % (name, size),
+                  r2.returncode == 0 and inl != "", (r2.stderr or r2.stdout)[-200:])
+            check("%s --inline (%s): the page is the default page, byte for byte" % (name, size),
+                  inl == html, (len(inl), len(html)))
+
+
+def test_pinned_shell_publishes_cdn_tags():
+    """With --cdn, a pinned shell carries exactly its two pinned CDN tags and no asset bytes, at an
+    empty and a full-size queue. The --inline page of the same shell is the control: it carries no
+    data-dash tag and holds the code's own lines."""
+    for name, root, stem, full, empty in _shipped_cases():
         pub = _load_publish(root, "pin_" + name)
-        tpl = _asset(root, "dashboard_template.html")
-        shell_tags = pub.ASSET_TAG.findall(tpl)
-        # Scope first: the shipped shell is pinned, so its two tags name a commit and hold no token.
-        pinned = len(shell_tags) == 2 and all("__PIN_" not in t for t in shell_tags)
-        check("%s pinned shell: the shipped shell's two asset tags carry no __PIN_ token" % name,
-              pinned, shell_tags)
-        if not pinned:
+        shell_tags = _pinned_shell_tags(name, root, pub)
+        if shell_tags is None:
             continue
         lines = _asset_lines(root, pub)
         check("%s pinned shell: the assets have code lines to look for" % name, len(lines) > 0)
         for size, log in (("empty", empty), ("full", full)):
-            r, html = _publish_page(root, stem, log, inline=False)
-            check("%s pinned shell (%s): publish without --inline runs" % (name, size),
+            r, html = _publish_page(root, stem, log, flags=("--cdn",))
+            check("%s pinned shell (%s): publish with --cdn runs" % (name, size),
                   r.returncode == 0 and html != "", (r.stderr or r.stdout)[-200:])
             if r.returncode != 0 or not html:
                 continue
@@ -2978,7 +3020,7 @@ def test_pinned_shell_publishes_cdn_tags():
             check("%s pinned shell (%s): no stylesheet or script line is inlined" % (name, size),
                   not [l for l in lines if l in html], [l[:60] for l in lines if l in html][:1])
             # Control, the same shell with --inline: the tags are gone and the code is there.
-            _, inl = _publish_page(root, stem, log, inline=True)
+            _, inl = _publish_page(root, stem, log)
             check("%s pinned shell (%s), --inline control: the page has no data-dash tag"
                   % (name, size), _data_dash_tags(inl) == 0, _data_dash_tags(inl))
             check("%s pinned shell (%s), --inline control: the page holds the code's lines"
@@ -3198,6 +3240,7 @@ def main():
     test_published_page_has_no_comments()
     test_temp_run_folder_sweep()
     test_shell_needs_dashboard_js()
+    test_default_publish_inlines_shell()
     test_pinned_shell_publishes_cdn_tags()
     print()
     if failures:

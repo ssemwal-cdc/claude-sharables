@@ -11,7 +11,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | Slug | Gist | Link |
 |---|---|---|
 | `dashboard-publishing-pattern` | **Rule.** Ship a dashboard shell, its `dashboard.css` and `dashboard.js`, and a publish script as assets. | [`decisions/dashboard-publishing-pattern.md`](../decisions/dashboard-publishing-pattern.md) |
-| `inline-fallback-per-run` | **Rule.** Publish inlines a dashboard asset whose tag still holds `__PIN_`. | [`decisions/inline-fallback-per-run.md`](../decisions/inline-fallback-per-run.md) |
+| `inline-fallback-per-run` | **Rule.** Publish inlines every dashboard asset by default. | [`decisions/inline-fallback-per-run.md`](../decisions/inline-fallback-per-run.md) |
 | `no-css-import-in-shell` | **Rule.** A dashboard shell takes no CSS `@import`, pinned or not. | [`decisions/no-css-import-in-shell.md`](../decisions/no-css-import-in-shell.md) |
 | `one-pin-per-plugin` | **Rule.** A plugin's dashboard shells carry one pin: one commit sha, with the same `sha384` rule on every tag. | [`decisions/one-pin-per-plugin.md`](../decisions/one-pin-per-plugin.md) |
 | `pinned-repo-cdn-assets` | **Rule.** A dashboard may load its fixed CSS and JS from this repo through jsdelivr `/gh/`. | [`decisions/pinned-repo-cdn-assets.md`](../decisions/pinned-repo-cdn-assets.md) |
@@ -60,7 +60,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `markdown-compliance-fix-plan` | **Rule.** Execute the 16 rulings below. | [`decisions/markdown-compliance-fix-plan.md`](../decisions/markdown-compliance-fix-plan.md) |
 | `marketplace-name-vs-repo` | **Rule.** Pass the repo to `marketplace add` and the marketplace name to `install`. | [`decisions/marketplace-name-vs-repo.md`](../decisions/marketplace-name-vs-repo.md) |
 | `measure-position-in-browser` | **Rule.** Run `scripts/measure_float.js` by hand after touching the dashboard layout. | [`decisions/measure-position-in-browser.md`](../decisions/measure-position-in-browser.md) |
-| `merge-waits-for-owner` | **Rule.** No standing merge grant exists. | [`decisions/merge-waits-for-owner.md`](../decisions/merge-waits-for-owner.md) |
+| `merge-waits-for-owner` | **Rule.** The owner gave a standing merge grant on 2026-11-30. | [`decisions/merge-waits-for-owner.md`](../decisions/merge-waits-for-owner.md) |
 | `netsuite-history-open` | **Rule.** NetSuite publishes three verdicts: `clear`, `history-open`, `flagged`. | [`decisions/netsuite-history-open.md`](../decisions/netsuite-history-open.md) |
 | `netsuite-pdf-geometry-rows` | **Rule.** Rebuild PDF rows from pdf.js geometry on NetSuite. | [`decisions/netsuite-pdf-geometry-rows.md`](../decisions/netsuite-pdf-geometry-rows.md) |
 | `never-delete-workspace-folder` | **Rule.** Never delete the workspace folder or its asset copies to fix a stale copy. | [`decisions/never-delete-workspace-folder.md`](../decisions/never-delete-workspace-folder.md) |

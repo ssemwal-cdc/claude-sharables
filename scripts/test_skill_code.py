@@ -1937,14 +1937,23 @@ def test_field_run():
         check("field run: thin head/facts warning does not name a skipped item",
               not any("#SKP" in l for l in thin), thin)
 
-        # 1b. version check still reads the source template (marker is stripped from output)
+        # 1b. version check still reads the source template (marker is stripped from output):
+        # a stale source refuses and names the version it read, never "unversioned"
         t = open(tpl, encoding="utf-8").read()
         open(tpl, "w", encoding="utf-8").write(
             re.sub(r"layout template v\d+", "layout template v0", t, count=1))
+        if os.path.exists(out):
+            os.remove(out)
         r2 = subprocess.run([sys.executable, "-B", os.path.join(d, "publish_dashboard.py"), out],
                             capture_output=True, text=True, timeout=60)
-        check("field run: stale source template still warns (v0)",
-              "v0" in r2.stderr + r2.stdout and r2.returncode == 0, (r2.stderr or r2.stdout)[-200:])
+        msg2 = r2.stderr + r2.stdout
+        check("field run: stale source template exits non-zero",
+              r2.returncode != 0, "exit %s" % r2.returncode)
+        check("field run: stale source template writes no page", not os.path.exists(out))
+        check("field run: stale refusal says the copies are out of date",
+              "out of date" in msg2, msg2[-200:])
+        check("field run: stale refusal reads v0 from the source, not unversioned",
+              "template is v0" in msg2, msg2[-200:])
         open(tpl, "w", encoding="utf-8").write(t)
         r3 = subprocess.run([sys.executable, "-B", os.path.join(d, "publish_dashboard.py"), out],
                             capture_output=True, text=True, timeout=60)
@@ -1979,9 +1988,12 @@ def test_netsuite_published_page_is_stripped():
     rc, out, err, html = _nsrp_publish(
         {"7": _nsrp_bill()},
         lambda t: re.sub(r"layout template v\d+", "layout template v0", t, count=1))
-    check("netsuite strip: stale template still warns (version read before stripping)",
-          "WARNING" in (out + err) and "v0" in (out + err), (out + err)[-200:])
-    check("netsuite strip: stale template still publishes", rc == 0 and bool(html))
+    check("netsuite strip: stale template exits non-zero", rc != 0, "exit %s" % rc)
+    check("netsuite strip: stale refusal writes no page", html == "")
+    check("netsuite strip: stale refusal says the copies are out of date",
+          "out of date" in (out + err), (out + err)[-200:])
+    check("netsuite strip: stale refusal reads v0 before stripping, not unversioned",
+          "template is v0" in (out + err), (out + err)[-200:])
 
 
 def test_netsuite_blank_id_no_link():

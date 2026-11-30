@@ -28,8 +28,8 @@ Covered:
                            long-digit rows without taking the real row beside them, and
                            read an unevaluated formula as blank, never 0.
   7. template version   - each publish script's TEMPLATE_VERSION matches the marker
-                           in its sibling template, and a mismatch warns without
-                           stopping the run.
+                           in its sibling template. A mismatch stops the run: non-zero
+                           exit, no page, and a message that the copies are out of date.
   8. PO identity rules  - the NetSuite SKILL.md resolves a bill's PO from the
                            transaction linkage, not from the typed `custbody3`
                            reference. Guards the exact queries whose absence
@@ -684,50 +684,60 @@ def test_commitment_kind():
 
 
 # ------------------------------------------------------- 7. template version
-def _marker(path):
-    m = re.search(r"layout template (v\d+)", open(path, encoding="utf-8").read())
+def _marker_in(text):
+    m = re.search(r"layout template (v\d+)", text)
     return m.group(1) if m else None
+
+
+def _marker(path):
+    return _marker_in(open(path, encoding="utf-8").read())
+
+
+def _script_version(root):
+    m = re.search(r'TEMPLATE_VERSION\s*=\s*"(v\d+)"', _asset(root, "publish_dashboard.py"))
+    return m.group(1) if m else None
+
+
+def _marker_set(version):
+    """A `tpl_edit` for _publish_page: the template's layout marker rewritten to `version`."""
+    return lambda tpl: re.sub(r"layout template v\d+", "layout template " + version, tpl, count=1)
 
 
 def test_template_version():
     """The marker exists to make a stale workspace copy legible. A marker nobody
-    bumps is the state this replaced, so the agreement is enforced here."""
+    bumps is the state this replaced, so the agreement is enforced here.
+
+    A mismatch stops the run. A publish script beside a template of another version exits
+    non-zero, writes no page and says the copies are out of date, in either direction: an old
+    script with a new template, or a new script with an old one. Matching versions publish, at
+    an empty and a full-size queue. The mismatch used to warn and publish, and a stale copy then
+    shipped CDN pages."""
     for label, root in (("netsuite", NS), ("procore", PC)):
-        assets = os.path.join(root, "assets")
-        script = open(os.path.join(assets, "publish_dashboard.py"), encoding="utf-8").read()
-        m = re.search(r'TEMPLATE_VERSION\s*=\s*"(v\d+)"', script)
-        expect = m.group(1) if m else None
-        found = _marker(os.path.join(assets, "dashboard_template.html"))
+        expect = _script_version(root)
+        found = _marker(os.path.join(root, "assets", "dashboard_template.html"))
         check("%s: publish script declares TEMPLATE_VERSION" % label, expect is not None)
         check("%s: template carries a version marker" % label, found is not None)
         check("%s: script and template agree (%s)" % (label, expect),
               expect is not None and expect == found, "script=%s template=%s" % (expect, found))
 
-    # Behaviour, not just agreement: a stale template must warn and still publish.
-    # Aborting here would kill a Cowork run whose verdicts are fine and whose only
-    # lag is the layout - which is the whole reason this warns instead of exiting.
-    d = tempfile.mkdtemp()
-    try:
-        _copy_assets(NS, d)
-        tpl_path = os.path.join(d, "dashboard_template.html")
-        tpl = open(tpl_path, encoding="utf-8").read()
-        open(tpl_path, "w", encoding="utf-8").write(
-            re.sub(r"layout template v\d+", "layout template v0", tpl, count=1))
-        json.dump({"lastCompletedRun": "2026-08-20", "lastRunTime": "2026-08-20 09:00",
-                   "config": {"me": 42, "account": "1", "tool": "t"},
-                   "items": {"1": {"type": "Bill", "docNo": "B1", "vendor": "V", "amount": 1,
-                                   "trandate": "8/1/2026", "verdict": "clear", "head": "h",
-                                   "facts": ["f"], "detail": "d"}}},
-                  open(os.path.join(d, "_netsuite_review_log.json"), "w"))
-        out = os.path.join(d, "index.html")
-        r = subprocess.run([sys.executable, os.path.join(d, "publish_dashboard.py"), out],
-                           capture_output=True, text=True, timeout=60)
-        check("stale template warns", "WARNING" in (r.stdout + r.stderr) and
-              "v0" in (r.stdout + r.stderr))
-        check("stale template does NOT stop the run", r.returncode == 0, "exit %s" % r.returncode)
-        check("stale template still publishes", os.path.exists(out))
-    finally:
-        shutil.rmtree(d, ignore_errors=True)
+    for name, root, stem, full, empty in _shipped_cases():
+        expect = _script_version(root)
+        n = int(expect[1:])
+        for size, log in (("empty", empty), ("full", full)):
+            r, html = _publish_page(root, stem, log, flags=())
+            check("%s versions match (%s): publishes, exit 0" % (name, size),
+                  r.returncode == 0 and html != "", (r.stderr or r.stdout)[-200:])
+            for other in ("v%d" % (n - 1), "v%d" % (n + 1)):
+                edit = _marker_set(other)
+                tag = "%s %s, template %s vs script %s" % (name, size, other, expect)
+                shown = _marker_in(edit(_asset(root, "dashboard_template.html")))
+                check(tag + ": the edited template carries the other marker",
+                      shown == other and shown != expect, shown)
+                r, html = _publish_page(root, stem, log, flags=(), tpl_edit=edit)
+                check(tag + ": exits non-zero", r.returncode != 0, "exit %s" % r.returncode)
+                check(tag + ": writes no page", html == "", "%d chars written" % len(html))
+                check(tag + ": says the copies are out of date",
+                      "out of date" in (r.stdout + r.stderr).lower(), (r.stdout + r.stderr)[-200:])
 
 
 def test_step0_write_states():
@@ -2608,15 +2618,22 @@ def test_guard_fires_in_widget_host():
               old != tpl and _guard_outcome(old, False, "complete")["now"] == 0)
 
 
-def _publish_page(root, stem, log, flags=("--inline",)):
+def _publish_page(root, stem, log, flags=("--inline",), tpl_edit=None):
     """Publish a log with the shell's assets beside it, with `flags` on the command line. The
     default, --inline, gives the page the banner and guard claims are about: both assets inline.
-    flags=() publishes the shell as shipped. The run's working directory is the copy's own folder,
+    flags=() publishes the shell as shipped. `tpl_edit`, when given, rewrites the copy's template
+    text before the run. The run's working directory is the copy's own folder,
     so a flag the publish does not know cannot write a file into the repo.
     Returns the CompletedProcess and the built html, and removes its folder."""
     d = tempfile.mkdtemp(dir=_run_folder())
     try:
         _copy_assets(root, d)
+        if tpl_edit is not None:
+            tp = os.path.join(d, "dashboard_template.html")
+            with open(tp, encoding="utf-8") as f:
+                edited = tpl_edit(f.read())
+            with open(tp, "w", encoding="utf-8") as f:
+                f.write(edited)
         with open(os.path.join(d, stem), "w", encoding="utf-8") as f:
             json.dump(log, f)
         out = os.path.join(d, "index.html")

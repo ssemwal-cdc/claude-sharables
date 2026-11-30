@@ -9,7 +9,7 @@ date: 2026-10-21
 
 **Rule.** A dashboard may load its fixed CSS and JS from this repo through jsdelivr `/gh/`. The URL names a full commit sha. The tag carries an SRI `sha384` hash. Both are required.
 
-The load is off by default. `publish_dashboard.py` builds the code into the page, and only the `--cdn` flag emits the pinned tags. A normal run never passes `--cdn`. The flag stays off until a real dashboard renders from the pinned copy in the real widget. F‹written-script-tag-never-runs›, a written script tag never runs, is the reason.
+The load is off by default. `publish_dashboard.py` builds the code into the page, and only the `--cdn` flag emits the pinned tags. A normal run never passes `--cdn`. The flag stays off until a real dashboard renders from the pinned copy in the real widget. F217, a written script tag never runs, is the reason.
 
 The repo stays public on the `ssemwal-cdc` account under its current name. Merges keep the pinned commit: merge method `merge`, never squash or rebase.
 

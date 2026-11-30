@@ -15,7 +15,7 @@ date: 2026-11-11
 
 A stored flag has no way back. Once set, every later run would use the CDN, and a failed load would repeat on each run.
 
-After a CDN banner the run publishes again with no flag. See D77, render first, believe the guard: the CDN banner is an observed failure.
+After a CDN banner the run copies the plugin's asset files again, then publishes with no flag. On a normal run that banner means that the workspace copies are old. See D77, render first, believe the guard: the CDN banner is an observed failure.
 
 **Evidence.**
 

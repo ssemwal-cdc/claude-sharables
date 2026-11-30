@@ -9,9 +9,9 @@ if not os.path.exists(LOG) and os.path.exists(_LEGACY):
     except OSError:
         LOG = _LEGACY  # cloud-synced folders can refuse the move; keep working
 TPL = os.path.join(HERE, "dashboard_template.html")
-# --inline is a flag for this one run and is never stored, so the next run tries the CDN again.
-INLINE = "--inline" in sys.argv[1:]
-_ARGS = [a for a in sys.argv[1:] if a != "--inline"]
+# --cdn is a flag for this one run and is never stored. --inline is accepted and is the default.
+CDN = "--cdn" in sys.argv[1:]
+_ARGS = [a for a in sys.argv[1:] if a not in ("--cdn", "--inline")]
 OUT = _ARGS[0] if _ARGS else os.path.join(HERE, "index.html")
 
 S, E = "/*__REVIEW_DATA__*/", "/*__END__*/"

@@ -44,9 +44,9 @@ S, E = "/*__REVIEW_DATA__*/", "/*__END__*/"
 # here silently lags the installed plugin, and a missing feature reads as a design choice.
 # So the template carries a version marker and this script checks it.
 #
-# Warn, never abort. A lagging template still renders correct verdicts: the review procedure
-# ships in SKILL.md with the plugin, and only the layout can fall behind. Aborting would kill
-# a run that is fine.
+# Abort, never warn. A template of another version than this script is a mixed set of copies.
+# The page it built used to ship with old wiring, so the run stops and the copies are refreshed.
+# The review itself is unaffected: its procedure ships in SKILL.md with the plugin.
 #__END_SHARED:pub-log-migration__
 TEMPLATE_VERSION = "v21"
 
@@ -56,10 +56,11 @@ def check_template_version(tpl):
     found = m.group(1) if m else None
     if found == TEMPLATE_VERSION:
         return
-    print("WARNING: dashboard template is %s, this script expects %s - the workspace copy is "
-          "stale and Step 0's sync did not run. Re-sync from a surface whose shell can see the "
-          "plugin, or this dashboard will be missing recent changes."
-          % (found or "unversioned", TEMPLATE_VERSION), file=sys.stderr)
+    sys.exit("ABORT: the workspace copies are out of date. The dashboard template is %s and this "
+             "script expects %s, so the files come from different plugin versions and the page "
+             "would be wrong or would load code from the internet. No page was written. Copy the "
+             "plugin's asset files into the workspace folder again, all four of them, then publish "
+             "again." % (found or "unversioned", TEMPLATE_VERSION))
 #__END_SHARED:pub-version-check__
 
 
@@ -182,7 +183,7 @@ def main():
     log = json.load(open(LOG, encoding="utf-8"))
     tpl = open(TPL, encoding="utf-8").read()
 
-    # Warns on a stale workspace copy; deliberately does not stop the run.
+    # Stops the run, and writes no page, when the workspace copies are of different versions.
     check_template_version(tpl)
     tpl = strip_comments(tpl)
 

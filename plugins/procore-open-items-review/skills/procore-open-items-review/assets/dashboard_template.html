@@ -27,9 +27,9 @@ var TRUNC="This dashboard did not render completely — part of the page was los
   "dashboard again.";
 var CDN="The dashboard's code could not load from the internet (cdn.jsdelivr.net), so nothing "+
   "below is drawn. Do not act on this page. Ask Claude to show the dashboard again.";
-var CODE="The dashboard code did not run to the end, so nothing below is drawn. Do not act on "+
+var CODE="The dashboard code failed to finish loading, so nothing below is drawn. Do not act on "+
   "this page. Ask Claude to show the dashboard once more. If this banner shows again, tell "+
-  "Claude the dashboard code has a defect.";
+  "Claude that the dashboard code did not finish loading.";
 var shown=[],settled=0,failed=0,armed=0,decided=0,timer=0,okv,kind="";
 function tags(){return document.querySelectorAll("[data-dash]")}
 function hide(on){var w=document.querySelector(".wrap");if(w)w.style.display=on?"none":""}

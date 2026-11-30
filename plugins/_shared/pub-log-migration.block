@@ -21,6 +21,6 @@ S, E = "/*__REVIEW_DATA__*/", "/*__END__*/"
 # here silently lags the installed plugin, and a missing feature reads as a design choice.
 # So the template carries a version marker and this script checks it.
 #
-# Warn, never abort. A lagging template still renders correct verdicts: the review procedure
-# ships in SKILL.md with the plugin, and only the layout can fall behind. Aborting would kill
-# a run that is fine.
+# Abort, never warn. A template of another version than this script is a mixed set of copies.
+# The page it built used to ship with old wiring, so the run stops and the copies are refreshed.
+# The review itself is unaffected: its procedure ships in SKILL.md with the plugin.

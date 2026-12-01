@@ -1,12 +1,14 @@
-# The shell names its stylesheet and script with a data-dash tag each. Until those tags carry
-# a pin (no __PIN_ token left in them) every run inlines the asset bytes, so the page is what
-# it was before the split. A pinned tag stays a CDN tag unless this run passed --inline.
+# The shell names its stylesheet and script with a data-dash tag each. Every run inlines the
+# asset bytes by default, pinned shell or not: the chat widget never runs a <script src> written
+# in the page, so a CDN tag fails there. A pinned tag stays a CDN tag only when this run passed
+# --cdn, and an unpinned tag (a __PIN_ token left in it) is inlined even then.
 ASSET_TAG = re.compile(r'<link\b[^>]*\bdata-dash="css"[^>]*>'
                        r'|<script\b[^>]*\bdata-dash="js"[^>]*></script>')
 
 
 def fill_assets(tpl, inline):
     """Replace each unpinned (or, with `inline`, every) asset tag by the asset's own bytes.
+    A run passes inline=True unless it asked for --cdn, so a pinned tag stays only on --cdn.
 
     The bytes are the same dashboard.css and dashboard.js a pin serves, with the same comment
     strip the shell gets, because an inlined page passes through a turn like any other. The

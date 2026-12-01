@@ -7,7 +7,9 @@ date: 2026-10-21
 ---
 # Dashboards may load fixed assets from a pinned repo copy
 
-**Rule.** A dashboard may load its fixed CSS and JS from this repo through jsdelivr `/gh/`. The URL names a full commit sha. The tag carries an SRI `sha384` hash. Both are required. Built. Not yet pinned.
+**Rule.** A dashboard may load its fixed CSS and JS from this repo through jsdelivr `/gh/`. The URL names a full commit sha. The tag carries an SRI `sha384` hash. Both are required.
+
+The load is off by default. `publish_dashboard.py` builds the code into the page, and only the `--cdn` flag emits the pinned tags. A normal run never passes `--cdn`. The flag stays off until a real dashboard renders from the pinned copy in the real widget. F217, a written script tag never runs, is the reason.
 
 The repo stays public on the `ssemwal-cdc` account under its current name. Merges keep the pinned commit: merge method `merge`, never squash or rebase.
 
@@ -21,11 +23,11 @@ The pin only resolves while the repo is public and keeps its name and account. S
 
 Owner ruling, 2026-10-21. The probe in F216, the widget runs scripts late, showed a pinned `<script src>` loads in the widget.
 
-**Status.** Built. Not yet pinned.
+**Status.** Built and pinned. Off by default.
 
 - The check is `check_asset_pins` in `scripts/shared_blocks.py`. `validate.py` runs it in the call list that `--check` shares. Its tests are in `scripts/test_asset_pins.py`.
 - `python3 scripts/shared_blocks.py --pin <sha>` writes the sha, the `sha384` and `crossorigin="anonymous"` into every pinned or placeholder tag in every shell. The placeholders are `__PIN_SHA__`, `__PIN_CSS_SRI__` and `__PIN_JS_SRI__`.
-- Each dashboard shell is a template plus `dashboard.css` and `dashboard.js`. Publish inlines any asset whose tag still holds `__PIN_`. A pinned tag stays a CDN tag. Inline fallback lasts one run: D118, a flag that is never stored.
+- Each dashboard shell is a template plus `dashboard.css` and `dashboard.js`. Publish inlines every asset by default. With `--cdn`, a pinned tag stays a CDN tag, and a tag that still holds `__PIN_` is inlined. Inline fallback lasts one run: D118, a flag that is never stored.
 
 **What the check refuses.** Each refusal is a check failure.
 

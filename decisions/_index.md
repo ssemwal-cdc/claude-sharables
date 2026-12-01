@@ -101,10 +101,10 @@ Generated from the frontmatter and the first outcome sentence of every record in
 | D108 | `in-page-call-deadline` | Every in-page call stops itself | settled | 2026-10-09 | A run that hits a stuck call ends with a report of what finished. |
 | D109 | `netsuite-history-open` | A third NetSuite verdict, history open | settled | 2026-10-12 | A reviewer is not told a right bill is wrong because of a question in the PO's history. |
 | D113 | `main-has-no-required-check` | The merge tool is the only check on main | settled | 2026-10-15 | One gate holds the merge, so a merge never waits on a second, drifting setting. |
-| D114 | `merge-waits-for-owner` | Every merge waits for the owner | settled | 2026-10-15 | The owner decides what ships to every teammate. |
+| D114 | `merge-waits-for-owner` | A session may merge on green CI and a passed review | settled | 2026-10-15 | The owner decides what ships to every teammate, and a finished fix does not wait for a reply. |
 | D115 | `parent-rules-win` | The parent CLAUDE.md always wins | settled | 2026-10-15 | One rule has one home, so two copies never disagree. |
 | D116 | `execute-rules-retired` | Execute-mode rules are retired | settled | 2026-10-16 | A reader finds one record for the execute rules. |
 | D117 | `pinned-repo-cdn-assets` | Dashboards may load fixed assets from a pinned repo copy | settled | 2026-10-21 | A dashboard stays small enough to render in one read. |
-| D118 | `inline-fallback-per-run` | Inline fallback lasts one run | settled | 2026-11-11 | If the CDN fails, a dashboard still renders. |
+| D118 | `inline-fallback-per-run` | A publish flag lasts one run | settled | 2026-11-11 | A dashboard renders on the first try. |
 | D119 | `no-css-import-in-shell` | No CSS import in a shell or an assets stylesheet | settled | 2026-11-11 | A dashboard loads no code that its pin does not name. |
 | D120 | `one-pin-per-plugin` | One pin per plugin | settled | 2026-11-11 | A reviewer checks one commit per plugin. |

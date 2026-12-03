@@ -138,6 +138,42 @@ function nav(a){
   return true
 }
 //__END_SHARED:dash-nav__
+//__SHARED:dash-history__
+// History labels. publish_dashboard.py writes `hist` {k, was, since, atLeast} on each row, and
+// `firstRun` on the payload when the log has no prior run. This page only draws them. The day
+// count is the one figure computed here, because it needs today's date and publish has no clock.
+var HIST_MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+function histDate(iso){var p=String(iso||"").split("-");
+  return p.length===3&&HIST_MONTHS[+p[1]-1]?HIST_MONTHS[+p[1]-1]+" "+(+p[2]):""}
+// Calendar days between two dates, each taken as a date with no time. Subtracting two UTC
+// midnights is exact across a month end and a clock change, where a floor of milliseconds is not.
+function histDays(iso){var p=String(iso||"").split("-");if(p.length!==3)return null;
+  var t=new Date();
+  return Math.max(0,Math.round((Date.UTC(t.getFullYear(),t.getMonth(),t.getDate())-Date.UTC(+p[0],+p[1]-1,+p[2]))/86400000))}
+// "since <date> · N days", beside the verdict label. atLeast: the start is only a floor.
+function histSince(it,col){
+  var h=it.hist, d=h&&h.since?histDate(h.since):"", n=d?histDays(h.since):null;
+  if(n==null)return "";
+  return '<span class="since" style="color:'+col+'"> since '+(h.atLeast?'at least ':'')+d+' · <b>'+n+(h.atLeast?'+':'')+
+    (n===1&&!h.atLeast?' day':' days')+'</b></span>';
+}
+// The change slot: New, Changed with what changed, or Unchanged. A row that shows `since` hides
+// Unchanged, because the day count already says nothing changed.
+function histChange(it,sinceShown){
+  var h=it.hist;
+  if(!h)return "";
+  if(h.k==="new")return '<span class="hl new">New</span>';
+  if(h.k==="chg")return '<span class="hl chg">Changed</span>'+(h.was?' '+esc(h.was):'');
+  return sinceShown?"":'<span class="hl same">Unchanged since last review</span>';
+}
+// The end of the freshness line, over the rows the filter leaves in view.
+function histTail(items){
+  if(REVIEW.firstRun)return "First review: history labels start with the next run.";
+  var n=0,c=0;
+  items.forEach(function(i){if(i.hist){if(i.hist.k==="new")n++;else if(i.hist.k==="chg")c++}});
+  return (n||c)?n+" new, "+c+" changed since last review":"Nothing new or changed since last review";
+}
+//__END_SHARED:dash-history__
 function recUrl(id){return "https://"+ACCT+".app.netsuite.com/app/accounting/transactions/transaction.nl?id="+id}
 
 // This page never queries NetSuite. The widget host exposes no callMcpTool, and an on-open
@@ -160,7 +196,7 @@ function freshTick(){
   var stale=isStale();
   var ft=document.getElementById("freshtext");
   ft.className="fresh"+(stale?" stale":"");
-  ft.innerHTML='Reviewed '+ageText()+' · '+esc(REVIEW.lastRun)+(stale?STALE_NOTE:'');
+  ft.innerHTML='Reviewed '+ageText()+' · '+esc(REVIEW.lastRun)+(window.__histTail?' · '+esc(window.__histTail):'')+(stale?STALE_NOTE:'');
   var conn=document.getElementById("conn");
   conn.textContent=stale?"Snapshot · "+ageText():"Snapshot · fresh";
   conn.style.background=stale?"var(--bad-bg)":"var(--ok-bg)";
@@ -195,6 +231,10 @@ function render(){
 
   fillFilters(rows);
   var vrows=applyView(rows), hidden=rows.length-vrows.length;
+  // The history tail counts what the filter leaves in view, so it is set after the filter and the
+  // freshness line is drawn once more with it.
+  window.__histTail=histTail(vrows.map(function(r){return r.it}));
+  freshTick();
 
   // The Pending tile went with the freshness card: it restated the subtitle directly
   // above it. The rest now count the filtered set against the whole queue.
@@ -259,7 +299,9 @@ function itemRow(it,c2){
   else if(st==="history-open"){vc="var(--warn-fg)";vt="History open";vk=" vhist"}
   else if(st==="clear"){vc="var(--ok-fg)";vt="Clear";vk=" vclear"}
   else{vc="var(--bad-fg)";vt="Unknown";vk=" vflag"}
-  var vlab='<span class="vlab" style="color:'+vc+'">'+vt+'</span> · ';
+  // A row with no `hist` (a first run, or a log with no prior run) draws no history label.
+  var sn=it.hist?histSince(it,vc):"", cl=it.hist?histChange(it,!!sn):"";
+  var vlab='<span class="vlab" style="color:'+vc+'">'+vt+'</span>'+sn+' · '+(cl?cl+' · ':'');
   var h='<div class="'+cls+vk+'" id="row'+k+'">'+
   '<div class="rh">'+
   '<span class="doc">'+esc(it.type)+' · '+esc(it.doc)+'</span>'+

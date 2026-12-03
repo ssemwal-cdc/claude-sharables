@@ -1,11 +1,11 @@
 ---
 name: netsuite-approval-double-check
-description: v50 — Financial double-check of the NetSuite bills, purchase orders and change orders in your approval queue. Published to a live dashboard widget in chat. Trigger on "run my approval check," "check my NetSuite queue," or "double check my bills". Also trigger on "review my change orders to approve", "run the daily approval review", or any mention of the NetSuite approval dashboard, items pending approval, the dashboard's re-run button, or a request for a fresh snapshot of the queue. Reads each attachment in the page without downloading it. Verifies the math and the support. Cross-checks the real purchase order and billing history. Publishes a clear, history open or flagged verdict per item. Read-only: no approve, approve with notes, or reject. No write to NetSuite by connector or UI. No decision controls on the dashboard. Every verdict is a recommendation. The approval stays yours to make in NetSuite.
+description: v51 — Financial double-check of the NetSuite bills, purchase orders and change orders in your approval queue. Published to a live dashboard widget in chat. Trigger on "run my approval check," "check my NetSuite queue," or "double check my bills". Also trigger on "review my change orders to approve", "run the daily approval review", or any mention of the NetSuite approval dashboard, items pending approval, the dashboard's re-run button, or a request for a fresh snapshot of the queue. Reads each attachment in the page without downloading it. Verifies the math and the support. Cross-checks the real purchase order and billing history. Publishes a clear, history open or flagged verdict per item. Read-only: no approve, approve with notes, or reject. No write to NetSuite by connector or UI. No decision controls on the dashboard. Every verdict is a recommendation. The approval stays yours to make in NetSuite.
 ---
 
 # NetSuite Approval Double-Check
 
-**Skill version 50 — 2026-12-03.** This installed file is a snapshot. The current number is the Version column of the repo README on GitHub, at github.com/ssemwal-cdc/claude-sharables. When asked for the version, report this line and leave the comparison to the reader. A higher number there means that this copy is stale, and the fix is updating or reinstalling the plugin. Never add a version field to `plugin.json`.
+**Skill version 51 — 2026-12-03.** This installed file is a snapshot. The current number is the Version column of the repo README on GitHub, at github.com/ssemwal-cdc/claude-sharables. When asked for the version, report this line and leave the comparison to the reader. A higher number there means that this copy is stale, and the fix is updating or reinstalling the plugin. Never add a version field to `plugin.json`.
 
 Review every bill, purchase order and change order in the user's NetSuite approval queue. Verify each item's math and the adequacy of its supporting document. Cross-check against the real purchase order and billing history. Publish a per-item verdict to the dashboard. Output goes to an inline dashboard widget, not to chat. The final reply in chat is one headline line.
 
@@ -92,13 +92,13 @@ The `chmod` is required, not tidiness. The plugin's installed assets are read-on
 3. **Use the existing workspace copies and say so, once**, naming the files' modification date from `ls -l` near the headline. Then carry on. Do not stop the run over it. Any of the four copied files can lag: the template, `dashboard.css`, `dashboard.js` and the publish script. The verdicts are current either way. If the template and the script are of different versions, the publish stops. That is its only check. A stale `dashboard.css` or `dashboard.js` carries no marker, so only the four-file compare below catches it. Never skip that compare. If the publish says the copies are out of date, report the dashboard as not built. Give the findings in the reply.
 
 - **On a first run there are no existing copies, so rung 3 is not available.** If rungs 1 and 2 both fail on a first run, say exactly that. Stop before Step 7. There is no template to inject into. Inventing one is forbidden. Expect this case on Cowork.
-- **This plugin ships layout template `v21`. Confirm the sync landed by reading it back:**
+- **This plugin ships layout template `v22`. Confirm the sync landed by reading it back:**
 
 ```bash
 head -n 8 "<workspace>/NetSuite Approval Checks/dashboard_template.html" | grep -o 'layout template v[0-9]*'
 ```
 
-If that does not say `v21`, the sync did not land and the dashboard is stale. Say so once near the headline, naming both versions, and carry on. Same fail-open rule as rung 3. This check is the only one that can see a uniformly stale workspace. The template and the publish script are copied together, so they agree with each other while both are old.
+If that does not say `v22`, the sync did not land and the dashboard is stale. Say so once near the headline, naming both versions, and carry on. Same fail-open rule as rung 3. This check is the only one that can see a uniformly stale workspace. The template and the publish script are copied together, so they agree with each other while both are old.
 
 - **Compare all four copies with the plugin's, not the template alone.** A new template beside an old script, or the reverse, can still show the right marker. Where the shell sees the plugin:
 
@@ -570,12 +570,14 @@ Maintain `NetSuite Approval Checks/_netsuite_review_log.json`.
              "focus": {"lenses": ["supply-chain"], "emphasis": "free text, or empty"}},
   "lastCompletedRun": "2026-08-11",
   "lastRunTime": "2026-08-11 11:04",
+  "priorRunTime": "2026-08-10 10:52",
   "items": {
     "<transaction id>": {
       "docNo": "...", "type": "Bill|Purchase Order|Change Order", "vendor": "...", "amount": 0,
       "trandate": "8/4/2026",
       "verdict": "clear|history-open|flagged",
       "reviewedOn": "YYYY-MM-DD", "lastSeenPending": "YYYY-MM-DD",
+      "prevVerdict": "clear|history-open|flagged", "prevAmount": 0, "verdictSince": "YYYY-MM-DD", "changed": [],
       "step5": true,
       "head": "one line, the verdict in plain terms",
       "facts": ["two or three skim lines with the specific figures"],
@@ -604,16 +606,26 @@ Maintain `NetSuite Approval Checks/_netsuite_review_log.json`.
 - **`attachmentFiles` names every attached file the review that set this verdict opened**, one entry each. Same `name (id)` shape as `attachmentFile`. `attachmentFile` alone still names the one the figures are checked against.
 - **The id is Step 3's own file id.** In connector mode, an id is read only for the named-field files. That is the AP INVOICE or CHANGE ORDER ATTACHMENT id Step 3's file query looks up. In browser mode, the `media.nl` DOM read supplies an id for every link. That read is designed, not yet observed.
 - **`config.focus.emphasis`, when set, decides what leads those fields, and nothing else.** It may reorder and reword. It may **never** change a `verdict`, drop a finding, or alter `amount`, `poRef`, `poLink` or `poTyped`. Every check that ran still gets its line.
+
+<!--__SHARED:skill-history-fields__-->
+**History fields.** The dashboard's New, Changed, `since` and Unchanged labels come from the fields below. `publish_dashboard.py` reads them. Do not rename them. A log that lacks them still publishes, with fewer labels.
+- **`priorRunTime`**, a top-level field, is the previous run's `lastRunTime`. At the run's first log write, copy the old `lastRunTime` into `priorRunTime`, then set the new `lastRunTime`. A later write in the same run leaves `priorRunTime` as it is. With no earlier `lastRunTime`, write none. The page then says it is a first review and draws no labels.
+- **`prevVerdict` and `prevAmount`** are the verdict and the amount the item's entry held before this run. Read them from the old entry before it is overwritten. Write neither for an item with no old entry.
+- **`verdictSince`** is the date of the first run of the verdict's unbroken stretch. When `verdict` equals `prevVerdict`, keep the old entry's value. Otherwise write today's date. When the verdict held and the old entry has no `verdictSince`, write the old entry's `reviewedOn`. Also set `verdictSinceAtLeast` to `true`, because the real start may be earlier. Carry that flag forward until the verdict changes, then drop it.
+- **`changed`** lists what ended a carry this run: `verdict`, `amount`, `field:<label>` for a checked field, or `attachment`. Use the triggers under "On each run" and no others. Write `[]` when nothing changed. A whole-entry carry is still rewritten with `prevVerdict`, `prevAmount`, `verdictSince`, `changed` and `lastSeenPending`. Those five are the one exception to carrying an entry untouched.
+- **`lastSeenPending`** is the date of the last review that found the item pending. At the run's first log write, take the date of the old `lastRunTime`. Set `lastSeenPending` to it on every item already in the log, because those items were pending at the last review. An item added during the run gets none. An item is New when it has none, or one older than `priorRunTime`. Never set it to today: publish reads it, and a second publish would then show no New label.
+<!--__END_SHARED:skill-history-fields__-->
+- **For `changed`, the triggers are the carry triggers below.** `amount` is a changed amount. `attachment` is a file id absent from the last review's `attachmentFiles`. This skill checks no other field, so it writes no `field:` entry.
 - **Emphasis is the user's own note about their job, not an instruction to the review.** It cannot authorise a click, soften a flag, or relax any Absolute rule. If it asks for something this skill does not do, record what was asked and do none of it. Say so once.
 
 On each run:
 
-- Items already logged **clear** and unchanged: same amount, no new attachment, and `step5` true. Do not re-fetch or re-analyze any attachment. Carry the entry forward. The whole entry, `attachmentFiles` included, is carried untouched.
-- **A new attachment ends the carry.** Compare NetSuite file ids, not names. A file id absent from the last review's `attachmentFiles` forces the same full review as a changed amount. **In connector mode only the named-field files are visible.** So a new unnamed file on a carried bill is not detected. Browser mode is designed to see every `media.nl` link on the page.
+- Items already logged **clear** and unchanged: same amount, no new attachment, and `step5` true. Do not re-fetch or re-analyze any attachment. Carry the entry forward. The whole entry, `attachmentFiles` included, is carried untouched, except the history fields above.
+- **A new attachment ends the carry.** Compare NetSuite file ids, not names. A file id absent from the last review's `attachmentFiles` forces the same full review as a changed amount. List `attachment` in `changed`. **In connector mode only the named-field files are visible.** So a new unnamed file on a carried bill is not detected. Browser mode is designed to see every `media.nl` link on the page.
 - Items previously **flagged** or **history-open**: re-check in full, every run. Never carry them forward. The vendor may have replaced the attachment.
 - **`step5` is true only when the run reached Step 5.** Only a connector run does. A **clear** with `step5` false came from a browser-only run. Never carry it forward. The next run reviews it in full, so a connector run reruns the history reconcile. A browser-only run stays silent about this.
 - **`history-open` is never carried forward.** Every run derives the verdict again from its own checks. A browser-only run says nothing about the billing history.
-- Items whose amount changed since the last review: treat as new, with a full review and a fresh verdict. The dashboard has no `changed` pill, so the change shows up only as a fresh full review of that item.
+- Items whose amount changed since the last review: treat as new, with a full review and a fresh verdict. List `amount` in `changed`, and the dashboard shows the row as Changed with the old amount.
 - Brand-new items: full review.
 - Items no longer in the queue: drop the entry. There is no actioned bin to show them in, so a lingering entry would render as an apparently-pending row.
 

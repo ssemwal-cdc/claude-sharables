@@ -88,7 +88,7 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           # Screen inputs: both assets folders, two docs pages, the capture script, its reader and this file.
-          inputs='^(plugins/[^/]+/skills/[^/]+/assets/|docs/onboarding\.html$|docs/index\.html$|scripts/measure_float\.js$|scripts/check_records\.py$|\.github/workflows/validate\.yml$)'
+          inputs='^(plugins/[^/]+/skills/[^/]+/assets/|docs/onboarding\.html$|docs/index\.html$|scripts/measure_float\.js$|scripts/check_records\.py$|package(-lock)?\.json$|\.github/workflows/validate\.yml$)'
           shots=true
           if [ "$EVENT" = pull_request ]; then
             if files=$(git diff --name-only "$BASE_SHA" HEAD); then
@@ -134,34 +134,20 @@ jobs:
         with:
           python-version: '3.x'
 
-      # Pinned, not "latest" (D51, check pins, never share), for the same reason this
-      # repo pins cdnjs libraries. Every job runs on ubuntu-24.04, not ubuntu-latest: 26.04
-      # became latest and broke Playwright 1.56.1 on 2026-11-11 (F99, device shots first run).
-      # 1.65.0 supports 22.04, 24.04 and 26.04, so the pin to 24.04 is a choice, not a need.
-      #
-      # The install takes 16-57 s over 29 runs (median 24 s), and one run stalled until the
-      # old 3-minute cap. A stalled try is killed at 90 s and run again, up to three times.
-      # No --with-deps: the house rule is no apt in the Playwright install, and the apt
-      # mirror was where the stall happened. The runner image's own system libraries must
-      # be enough for Chromium; the pull request run is the proof. The verdict is the
-      # install's own exit code.
-      - name: Install Playwright 1.65.0 and its Chromium
+      # Playwright is pinned exactly in package.json and package-lock.json (D51, check pins),
+      # for the same reason this repo pins cdnjs libraries. The shared action runs npm ci,
+      # caches the browser and installs Chromium with no apt step. Every job runs on
+      # ubuntu-24.04, not ubuntu-latest: 26.04 broke Playwright 1.56.1 on 2026-11-11 (F99,
+      # device shots first run), and 1.65.0 supports 22.04, 24.04 and 26.04.
+      - name: Install the pinned Playwright and its Chromium
         if: ${{ needs.scope.outputs.shots == 'true' || github.event_name != 'pull_request' }}
-        timeout-minutes: 6
-        # The repo ships no package.json, so the exact version is the pin, not a lockfile.
-        run: | # zizmor: ignore[adhoc-packages]
-          npm install -g playwright@1.65.0
-          for try in 1 2 3; do
-            if timeout --kill-after=10 90 npx playwright install chromium; then
-              exit 0
-            fi
-            echo "Chromium install try $try failed or hit 90 s"
-          done
-          exit 1
+        uses: swlshiv/claude-settings/actions/playwright-setup@5ea1b325c74d4cc45eb4dd8eaec04024432b8f05 # main 2026-12-03
+        timeout-minutes: 3
 
       - name: Capture every screen at 390px, 1200px and 1600px, light and dark
         if: ${{ needs.scope.outputs.shots == 'true' || github.event_name != 'pull_request' }}
-        run: NODE_PATH=$(npm root -g) node scripts/measure_float.js --shots .claude/shots
+        # require("playwright") finds the repo's node_modules from scripts/.
+        run: node scripts/measure_float.js --shots .claude/shots
 
       # check_device_shots() in scripts/check_records.py fails the build on any
       # capture with a horizontal overflow, or on fewer than 18 captures.

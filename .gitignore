@@ -10,3 +10,6 @@ __pycache__/
 # Device usability captures from scripts/measure_float.js --shots. D81, device usability
 # check, says to run it by hand and never to commit the images.
 .claude/shots/
+
+# The shots job's Playwright, from package-lock.json (npm ci). Never commit it.
+node_modules/

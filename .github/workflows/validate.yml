@@ -19,7 +19,7 @@ concurrency:
 jobs:
   validate:
     if: ${{ !github.event.pull_request.draft }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       # Full history, so check_version_bump.py finds origin/main and a merge-base.
@@ -71,7 +71,7 @@ jobs:
   # a diff this job cannot read, all count as a screen change.
   scope:
     if: ${{ !github.event.pull_request.draft }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 2 # provisional until 5 green runs
     outputs:
       shots: ${{ steps.diff.outputs.shots }}
@@ -113,7 +113,7 @@ jobs:
   shots:
     needs: scope
     if: ${{ !github.event.pull_request.draft }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       # Full history, so validate.py's asset-pin check can read a pinned sha and prove it an
@@ -135,8 +135,9 @@ jobs:
           python-version: '3.x'
 
       # Pinned, not "latest" (D51, check pins, never share), for the same reason this
-      # repo pins cdnjs libraries. 1.65.0 is the newest release that supports ubuntu
-      # 26.04, the ubuntu-latest image; 1.56.1 (F99, device shots first run) does not.
+      # repo pins cdnjs libraries. Every job runs on ubuntu-24.04, not ubuntu-latest: 26.04
+      # became latest and broke Playwright 1.56.1 on 2026-11-11 (F99, device shots first run).
+      # 1.65.0 supports 22.04, 24.04 and 26.04, so the pin to 24.04 is a choice, not a need.
       #
       # The install takes 16-57 s over 29 runs (median 24 s), and one run stalled until the
       # old 3-minute cap. A stalled try is killed at 90 s and run again, up to three times.
@@ -180,7 +181,7 @@ jobs:
   # a branch adds without a Record-claim trailer, and any pending record on main.
   records:
     if: ${{ !github.event.pull_request.draft }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 2
     permissions:
       contents: read
@@ -203,7 +204,7 @@ jobs:
   all-jobs-passed:
     needs: [scope, validate, shots, records]
     if: ${{ always() && !github.event.pull_request.draft }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
       - uses: swlshiv/claude-settings/actions/all-jobs-passed@5ea1b325c74d4cc45eb4dd8eaec04024432b8f05 # main 2026-12-03

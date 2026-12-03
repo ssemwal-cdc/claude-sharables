@@ -10,6 +10,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 
 | Slug | Gist | Link |
 |---|---|---|
+| `culls-run-plan-refute` | **Rule.** A cull is any removal the session makes in this repo. | [`decisions/culls-run-plan-refute.md`](../decisions/culls-run-plan-refute.md) |
 | `dashboard-publishing-pattern` | **Rule.** Ship a dashboard shell, its `dashboard.css` and `dashboard.js`, and a publish script as assets. | [`decisions/dashboard-publishing-pattern.md`](../decisions/dashboard-publishing-pattern.md) |
 | `derived-values-not-raw-fields` | **Rule.** Return derived values, never the raw text of a field that trips the output filter. | [`decisions/derived-values-not-raw-fields.md`](../decisions/derived-values-not-raw-fields.md) |
 | `inline-fallback-per-run` | **Rule.** Publish inlines every dashboard asset by default. | [`decisions/inline-fallback-per-run.md`](../decisions/inline-fallback-per-run.md) |

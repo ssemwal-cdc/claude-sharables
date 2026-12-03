@@ -11,10 +11,12 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | Slug | Gist | Link |
 |---|---|---|
 | `dashboard-publishing-pattern` | **Rule.** Ship a dashboard shell, its `dashboard.css` and `dashboard.js`, and a publish script as assets. | [`decisions/dashboard-publishing-pattern.md`](../decisions/dashboard-publishing-pattern.md) |
+| `derived-values-not-raw-fields` | **Rule.** Return derived values, never the raw text of a field that trips the output filter. | [`decisions/derived-values-not-raw-fields.md`](../decisions/derived-values-not-raw-fields.md) |
 | `inline-fallback-per-run` | **Rule.** Publish inlines every dashboard asset by default. | [`decisions/inline-fallback-per-run.md`](../decisions/inline-fallback-per-run.md) |
 | `no-css-import-in-shell` | **Rule.** A dashboard shell takes no CSS `@import`, pinned or not. | [`decisions/no-css-import-in-shell.md`](../decisions/no-css-import-in-shell.md) |
 | `one-pin-per-plugin` | **Rule.** A plugin's dashboard shells carry one pin: one commit sha, with the same `sha384` rule on every tag. | [`decisions/one-pin-per-plugin.md`](../decisions/one-pin-per-plugin.md) |
 | `pinned-repo-cdn-assets` | **Rule.** A dashboard may load its fixed CSS and JS from this repo through jsdelivr `/gh/`. | [`decisions/pinned-repo-cdn-assets.md`](../decisions/pinned-repo-cdn-assets.md) |
+| `progress-lines-allowed` | **Rule.** A run may write short progress messages in chat before its final reply. | [`decisions/progress-lines-allowed.md`](../decisions/progress-lines-allowed.md) |
 | `render-first-believe-guard` | **Rule.** Render the dashboard. | [`decisions/render-first-believe-guard.md`](../decisions/render-first-believe-guard.md) |
 
 ## Unsorted decisions

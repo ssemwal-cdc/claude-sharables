@@ -1,6 +1,6 @@
 ## Step 0 — Sync assets, then first-run setup
 
-- **Do this on every run, before anything else.** The workspace copy is a cache of the plugin's publish script, and that one file holds the whole dashboard page. Refresh it every run, or a plugin update never reaches the dashboard. One file is never a mix of old and new.
+- **Do this on every run, right after the Chrome tools check below.** The workspace copy is a cache of the plugin's publish script, and that one file holds the whole dashboard page. Refresh it every run, or a plugin update never reaches the dashboard. One file is never a mix of old and new.
 - **`<workspace>` is the workspace folder connected to this session.** Resolve it once, here, and use that same path below.
 - **With no workspace folder connected, run now.** Never ask and never wait. Skip every state-file read and write. Treat the run as a first run. Say once in the report that no folder was connected, so no log was saved.
 - **Attempt the write. Never put it to the user as a question.** If the folder is absent, create it. Keep the state file in it, then **read it back**. A write is proven by reading it.

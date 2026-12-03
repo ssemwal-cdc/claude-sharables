@@ -15,7 +15,7 @@ date: 2026-09-15
 
 Each skill keeps a shell, its `dashboard.css` and `dashboard.js`, and the publish script under its assets folder. Edit the three source files, then run `python3 scripts/shared_blocks.py --sync`. Never edit the built section of the publish script.
 
-`scripts/build_page.py`, the page builder, writes the `#__BUILT:page__` section of the publish script. The section holds two pages. `PAGE_DEFAULT` has the stylesheet and script inline, and a normal run publishes it. `PAGE_CDN` keeps the pinned tags as CDN tags, and the `--cdn` flag publishes it.
+`scripts/build_page.py`, the page build script, writes the built section of the publish script, marked `#__BUILT:page__`. The built section holds two pages. `PAGE_DEFAULT` has the stylesheet and script inline, and a normal run publishes it. `PAGE_CDN` keeps the pinned tags as CDN tags, and the `--cdn` flag publishes it.
 
 Owner ruling fb-1231-2, 2026-11-30 12:31 CST. The owner replied "approved" to "One-file publish script, with the template inside it, so nothing can drift."
 

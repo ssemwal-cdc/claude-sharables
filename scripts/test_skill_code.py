@@ -240,9 +240,9 @@ def extract_fn(src, name):
     sys.exit("ABORT: unbalanced braces extracting %r" % name)
 
 
-# A published page is built from three files: the shell (markup, data block and guard), its
-# stylesheet and its script. publish_dashboard.py inlines the stylesheet and the script, so a
-# test that publishes copies all four, and a text read names the file that holds the thing.
+# A published page is built into publish_dashboard.py from three source files: the shell (markup,
+# data block and guard), its stylesheet and its script. A run needs only the publish script. A test
+# copies all four so it can rebuild the page and read the file that holds the thing.
 ASSET_FILES = ("publish_dashboard.py", "dashboard_template.html", "dashboard.css", "dashboard.js")
 
 

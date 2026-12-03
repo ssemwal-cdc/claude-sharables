@@ -48,7 +48,7 @@ S, E = "/*__REVIEW_DATA__*/", "/*__END__*/"
 # The page it built used to ship with old wiring, so the run stops and the copies are refreshed.
 # The review itself is unaffected: its procedure ships in SKILL.md with the plugin.
 #__END_SHARED:pub-log-migration__
-TEMPLATE_VERSION = "v24"
+TEMPLATE_VERSION = "v25"
 
 #__SHARED:pub-version-check__
 def check_template_version(tpl):

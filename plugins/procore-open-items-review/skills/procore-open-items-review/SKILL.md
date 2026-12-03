@@ -100,11 +100,11 @@ The `chmod` is required, not tidiness. The plugin's installed assets are read-on
 2. **Read, then Write.** Read each asset from `${CLAUDE_PLUGIN_ROOT}/skills/procore-open-items-review/assets/` and write it over the workspace copy byte for byte. Never retype, trim or tidy. Then prove the copy landed. The template carries `/*__REVIEW_DATA__*/` and `/*__END__*/` exactly once each. `dashboard.css` and `dashboard.js` sit beside it. `python3 -B -c "compile(open('publish_dashboard.py','rb').read(),'publish_dashboard.py','exec')"` passes in the workspace folder. It writes no file. This rung is designed, not yet observed. If it also fails, say so in the run report.
 3. **Use the existing workspace copies and say so once.** One line near the headline, naming the modification date from `ls -l`: "dashboard code is from the last successful sync, \<date\>". Do not stop the run. The procedure ships in this file, so the verdicts stay current while the widget's wording lags. The publish script's version check is its only check. A stale `dashboard.css` or `dashboard.js` carries no marker, so only the four-file compare below catches it. Never skip that compare. When the plugin side cannot be read, say that the copies are unverified. If the publish says the copies are out of date, report the dashboard as not built. Give the findings in the reply. **On a first run there are no existing copies, so rung 3 is not available.** On a first run, if rungs 1 and 2 both fail, stop before Step 7 and say exactly that. Inventing a template is forbidden by the Absolute rules.
 
-**This plugin ships layout template `v24`. Confirm the sync landed by reading it back:**
+**This plugin ships layout template `v25`. Confirm the sync landed by reading it back:**
 ```bash
 head -n 8 "<workspace>/Procore Open Items/dashboard_template.html" | grep -o 'layout template v[0-9]*'
 ```
-If that does not say `v24`, say so once near the headline, naming both versions, and carry on. This is the only check that can see a uniformly stale workspace.
+If that does not say `v25`, say so once near the headline, naming both versions, and carry on. This is the only check that can see a uniformly stale workspace.
 
 - **Compare all four copies with the plugin's, not the template alone.** A new template beside an old script, or the reverse, can still show the right marker. Where the shell sees the plugin:
 

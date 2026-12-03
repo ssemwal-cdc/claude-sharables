@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Item labels: Procore</title>
+<!-- Mockup only. Opens from disk with no server and no network. Today's dashboard.css is copied
+     below with two edits: body rules sit on .dash, and the dark set is keyed for the theme switch.
+     The block with id="new-css" is the only CSS the builder adds. -->
+<style>
+:root{color-scheme:light dark;--ink:#141413;--surf:#f6f5f2;--sunk:#f1f0ec;--ctl:#c9c8c2;--ctl2:#9a9992;--ctl-on:#eceae4;--inv:#ffffff;--ink-hi:#000000;--ink2:#5f5e5a;--ink3:#8a8983;--line:#e5e4df;--bg:#faf9f7;--card:#ffffff;--ok-bg:#eaf3ea;--ok-fg:#1f6b33;--ok-line:#bcd9c1;--bad-bg:#fceceb;--bad-fg:#a32d2d;--bad-line:#eec4c2;--warn-bg:#fbf1dd;--warn-fg:#8a5a0b;--warn-line:#ecd7ae;--acc-bg:#e9f0fa;--acc-fg:#1a5da8;--acc-line:#bcd2ee;--r:9px;--r2:14px;--sh1:0 1px 2px rgba(20,20,19,.04),0 4px 14px rgba(20,20,19,.05);--sh2:0 2px 6px rgba(20,20,19,.05),0 10px 28px rgba(20,20,19,.09);--ring:rgba(20,20,19,.05)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--ink:#eceae4;--ink2:#a6a49d;--ink3:#9a978d;--line:#35342f;--bg:#191816;--card:#22201d;--surf:#272521;--sunk:#2d2a26;--ctl:#46433d;--ctl2:#6b6860;--ctl-on:#37342e;--inv:#191816;--ink-hi:#ffffff;--ok-bg:#16301d;--ok-fg:#79c78c;--ok-line:#2b5436;--bad-bg:#381d1b;--bad-fg:#ef8b84;--bad-line:#61302c;--warn-bg:#31260f;--warn-fg:#dfb25e;--warn-line:#57431e;--acc-bg:#16283c;--acc-fg:#7db3ed;--acc-line:#2a4868;--sh1:0 1px 2px rgba(0,0,0,.25),0 4px 14px rgba(0,0,0,.28);--sh2:0 2px 6px rgba(0,0,0,.3),0 10px 28px rgba(0,0,0,.38);--ring:rgba(255,255,255,.07)}}
+:root[data-theme="dark"]{--ink:#eceae4;--ink2:#a6a49d;--ink3:#9a978d;--line:#35342f;--bg:#191816;--card:#22201d;--surf:#272521;--sunk:#2d2a26;--ctl:#46433d;--ctl2:#6b6860;--ctl-on:#37342e;--inv:#191816;--ink-hi:#ffffff;--ok-bg:#16301d;--ok-fg:#79c78c;--ok-line:#2b5436;--bad-bg:#381d1b;--bad-fg:#ef8b84;--bad-line:#61302c;--warn-bg:#31260f;--warn-fg:#dfb25e;--warn-line:#57431e;--acc-bg:#16283c;--acc-fg:#7db3ed;--acc-line:#2a4868;--sh1:0 1px 2px rgba(0,0,0,.25),0 4px 14px rgba(0,0,0,.28);--sh2:0 2px 6px rgba(0,0,0,.3),0 10px 28px rgba(0,0,0,.38);--ring:rgba(255,255,255,.07)}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:400 15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}
+.dash{padding:22px 20px}
+.wrap{max-width:980px;margin:0 auto}
+h1{font-size:24px;font-weight:650;letter-spacing:-.015em;line-height:1.2;margin:0}
+h2{font-size:15px;font-weight:600;margin:26px 0 0}
+.sub{font-size:13px;color:var(--ink2);margin:4px 0 0}
+.pill{font-size:12px;font-weight:550;padding:4px 11px;border-radius:999px;white-space:nowrap;box-shadow:inset 0 0 0 1px var(--ring)}
+.top{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.top>div:first-child{flex:1 1 300px;min-width:0}
+.fresh{font-size:12.5px;color:var(--ink2);margin:8px 0 0}
+button.primary{background:var(--ink);border-color:var(--ink);color:var(--inv);font-size:13px;font-weight:550;padding:9px 16px;border-radius:10px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:10px;margin:14px 0 16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:13px 15px 14px;box-shadow:var(--sh1)}
+.card .l{font-size:11px;font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--ink3)}
+.card .v{font-size:26px;font-weight:650;letter-spacing:-.02em;line-height:1.15;margin-top:4px;font-variant-numeric:tabular-nums}
+.card .v .of{font-size:13px;font-weight:500;letter-spacing:0;color:var(--ink3)}
+.row{background:var(--card);border:1px solid var(--line);border-left:3px solid var(--ctl);border-radius:var(--r2);padding:14px 18px 13px 16px;margin-bottom:10px;box-shadow:var(--sh1)}
+.row.vclear{border-left-color:var(--ok-line)}
+.row.vflag{border-left-color:var(--bad-fg)}
+.row.vgate{border-left-color:var(--acc-fg)}
+.row.vtied,.row.vvtied{border-left-color:var(--acc-line)}
+.rh{display:flex;align-items:baseline;gap:9px;flex-wrap:wrap}
+.doc{font-size:15px;font-weight:600;flex:1;min-width:150px}
+.amt{font-size:15px;font-weight:650;font-variant-numeric:tabular-nums}
+.ven{font-size:12.5px;color:var(--ink2);margin:5px 0 0}
+.vlab{font-weight:650;letter-spacing:.07em;text-transform:uppercase}
+.head{font-size:14px;font-weight:500;margin:8px 0 0;max-width:90ch}
+ul.f{margin:6px 0 0;padding-left:16px;font-size:12.5px;color:var(--ink2);line-height:1.6;font-variant-numeric:tabular-nums;max-width:90ch}
+.po{font-size:12.5px;color:var(--ink2);background:var(--surf);padding:9px 13px;border-radius:8px;margin:10px 0 0;font-variant-numeric:tabular-nums}
+.acts{display:flex;gap:8px;align-items:center;margin-top:11px;padding-top:10px;border-top:1px solid var(--line);flex-wrap:wrap}
+.acts a{font-size:12.5px;color:var(--ink2);text-decoration:none}
+button{font-weight:500;font-size:12.5px;line-height:1.2;font-family:inherit;padding:7px 13px;background:transparent;border:1px solid var(--ctl);border-radius:var(--r);color:var(--ink);cursor:pointer}
+button:focus-visible,summary:focus-visible,a:focus-visible{outline:2px solid var(--acc-fg);outline-offset:2px}
+button.acc{border-color:var(--acc-line);color:var(--acc-fg)}
+input[type=text]{font-weight:400;font-family:inherit;border:1px solid var(--ctl);border-radius:var(--r);background:var(--card);color:var(--ink)}
+a{color:var(--acc-fg);text-decoration:none;font-size:12.5px}
+.topright{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:flex-end}
+.note{font-size:12.5px;color:var(--ink3);margin:6px 0 0}
+.seclead{font-size:12.5px;color:var(--ink3);margin:4px 0 10px}
+.toolbar{display:flex;gap:8px 10px;align-items:center;flex-wrap:wrap;background:var(--card);border:1px solid var(--line);border-radius:var(--r2);padding:11px 13px;margin:16px 0 0;box-shadow:var(--sh1)}
+.fgrp{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;flex:0 0 auto}
+.tbl{font-size:12px;font-weight:550;color:var(--ink3)}
+select{font-weight:500;font-size:12.5px;line-height:1.2;font-family:inherit;padding:7px 26px 7px 10px;border:1px solid var(--ctl);border-radius:var(--r);background:var(--card);color:var(--ink);-webkit-appearance:none;appearance:none}
+select.act{border-color:var(--acc-line);background-color:var(--acc-bg);color:var(--acc-fg)}
+input.search{flex:1;min-width:130px;font-size:12.5px;padding:7px 11px}
+.chip{font-size:12px;font-weight:550;padding:5px 12px;border-radius:999px;background:var(--sunk);color:var(--ink2);cursor:pointer}
+.hid{font-size:12.5px;color:var(--warn-fg);margin:9px 0 0}
+</style>
+<style id="new-css">
+/* NEW: history label. One span per row, after the verdict label or in the title row. */
+.hl{font-size:11.5px;font-weight:600;line-height:1.5;padding:1px 8px;border-radius:999px;white-space:nowrap}
+.hl.new{background:var(--acc-bg);color:var(--acc-fg)}
+.hl.chg{box-shadow:inset 0 0 0 1px var(--acc-line);color:var(--acc-fg)}
+.hl.same{color:var(--ink3);font-weight:500;padding:0}
+.since b{font-weight:650;font-variant-numeric:tabular-nums}
+/* NEW: skipped items grouped by cause. Native details, no script for open and close. */
+.sg{background:var(--card);border:1px solid var(--line);border-left:3px solid var(--warn-fg);border-radius:var(--r2);box-shadow:var(--sh1);overflow:hidden}
+.sg details+details{border-top:1px solid var(--line)}
+.sg summary{display:flex;align-items:baseline;gap:9px;padding:11px 16px;cursor:pointer;font-size:14px;font-weight:550;list-style:none}
+.sg summary::-webkit-details-marker{display:none}
+.sg summary::before{content:"\25B8";color:var(--ink3)}
+.sg details[open] summary::before{content:"\25BE"}
+.sg summary .n{margin-left:auto;font-weight:650;font-variant-numeric:tabular-nums}
+.si{padding:9px 16px 10px 32px;border-top:1px dashed var(--line)}
+.si .doc,.si .amt{font-size:13.5px}
+.si .note{margin:2px 0 0}
+</style>
+<style>
+/* Mockup chrome only. Not part of the design. */
+.mk{position:sticky;top:0;z-index:20;background:var(--card);border-bottom:1px solid var(--line);padding:10px 16px;font-size:12.5px;display:flex;flex-direction:column;gap:8px}
+.mk .sample{background:var(--warn-bg);color:var(--warn-fg);font-weight:600;padding:6px 10px;border-radius:8px}
+.mk .grp{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center}
+.mk .grp b{color:var(--ink3);font-weight:600}
+.mk a{font-size:12.5px;padding:2px 8px;border-radius:999px;border:1px solid var(--line)}
+.mk a.on{background:var(--acc-bg);border-color:var(--acc-line)}
+.mk label{display:inline-flex;gap:5px;align-items:center;cursor:pointer}
+.stage{overflow-x:auto;padding:16px 0 40px}
+.frame{margin:0 auto;border:1px dashed var(--ctl);background:var(--bg)}
+.ann-new,.ann-today{position:relative;outline:2px dashed var(--acc-fg);outline-offset:3px}
+.ann-today{outline-color:var(--ctl2)}
+.ann-new::after,.ann-today::after{content:attr(data-ann);display:inline-block;margin-left:8px;vertical-align:1px;font:600 10.5px/1.6 -apple-system,Segoe UI,sans-serif;letter-spacing:0;text-transform:none;white-space:nowrap;padding:0 6px;border-radius:4px;background:var(--acc-fg);color:var(--inv);pointer-events:none}
+.ann-today::after{background:var(--ctl2)}
+.noann .ann-new,.noann .ann-today{outline:0}
+.noann .ann-new::after,.noann .ann-today::after{display:none}
+</style>
+</head>
+<body>
+<div class="mk" id="mk">
+  <div class="sample" role="note">Sample: no name, figure or date on this page is real. Dates show as &lsaquo;date&rsaquo;, amounts as &lsaquo;amount&rsaquo;.</div>
+  <div class="grp" id="mkState"><b>State</b></div>
+  <div class="grp" id="mkSize"><b>Width</b></div>
+  <div class="grp" id="mkTheme"><b>Theme</b></div>
+  <div class="grp" id="mkOpt"><b>Options</b></div>
+</div>
+<div class="stage"><div class="frame" id="frame"><div class="dash"><div class="wrap">
+<div class="top">
+  <div>
+    <h1>Procore open items</h1>
+    <p class="sub" id="sub"></p>
+  </div>
+  <div class="topright">
+    <span class="pill" style="background:var(--ok-bg);color:var(--ok-fg)">Snapshot · fresh</span>
+    <button class="primary">Re-check Procore now ↗</button>
+  </div>
+</div>
+<p class="fresh" id="fresh"></p>
+<div class="cards" id="cards"></div>
+<div class="toolbar">
+  <span class="fgrp"><span class="tbl">Sort</span><select><option>Newest first — latest deadline</option></select></span>
+  <span class="fgrp"><span class="tbl">Campus</span><select id="fCampus"><option>All</option></select></span>
+  <span class="fgrp"><span class="tbl">Building</span><select><option>All</option></select></span>
+  <span class="fgrp"><span class="tbl">Type</span><select><option>All</option></select></span>
+  <input class="search" type="text" placeholder="Search title, vendor, id…">
+  <span class="chip">Reset</span>
+</div>
+<p class="note" id="legend" hidden>A row with no label is unchanged since last review.</p>
+<div id="rows"></div>
+<div id="tiedwrap"></div>
+<div id="vtiedwrap"></div>
+<div id="ungatedwrap"></div>
+<div id="skipwrap"></div>
+</div></div></div></div>
+
+<script>
+// ---- sample data. hist.k: new | chg | same. hist.was: what changed. hist.since: days the verdict has held, or null.
+var D="‹date›", A="$‹amount›";
+function I(o){return o}
+var ITEMS=[
+ // ready: 7 clear, 3 flagged
+ I({v:"flagged",t:"Invoice",d:"#4 · ‹doc 1›",c:"A",b:"Building 1",ven:"Vendor 1",due:34,h:{k:"same",since:23},head:"Retainage on this application does not foot to the schedule of values.",f:["Retainage held "+A+" against "+A+" expected","Prior applications foot to "+A]}),
+ I({v:"flagged",t:"Commitment Change Order",d:"‹doc 2›",c:"B",b:"Building 2",ven:"Vendor 2",due:9,h:{k:"chg",was:"amount was "+A,since:9},head:"The package total is higher than the attached proposal.",f:["Package "+A+" against proposal "+A]}),
+ I({v:"flagged",t:"Invoice",d:"#2 · ‹doc 3›",c:"A",b:"Building 2",ven:"Vendor 3",due:2,h:{k:"chg",was:"was Clear",since:null},head:"This period bills a line already billed in full.",f:["Line 7 billed to 104% of scheduled value"]}),
+ I({v:"clear",t:"Internal Change Risk",d:"‹doc 4›",c:"A",b:"Building 1",ven:"Vendor 4",due:-3,h:{k:"new"},head:"Accepted cost ties to the attached proposal.",f:["Accepted "+A+" = proposal "+A]}),
+ I({v:"clear",t:"Invoice",d:"#6 · ‹doc 5›",c:"B",b:"Building 1",ven:"Vendor 5",due:1,h:{k:"new"},head:"Application foots and ties to the commitment.",f:["This period "+A,"Balance to finish "+A]}),
+ I({v:"clear",t:"Commitment Change Order",d:"‹doc 6›",c:"A",b:"Campus-wide",ven:"Vendor 6",due:5,h:{k:"chg",was:"new support added"},head:"Package ties to the proposal and the PCI.",f:["Package "+A+" = proposal "+A]}),
+ I({v:"clear",t:"Invoice",d:"#3 · ‹doc 7›",c:"B",b:"Building 2",ven:"Vendor 7",due:12,h:{k:"same"},head:"Application foots and ties to the commitment.",f:["This period "+A]}),
+ I({v:"clear",t:"Internal Change Risk",d:"‹doc 8›",c:"A",b:"Building 2",ven:"Vendor 8",due:15,h:{k:"same"},head:"Accepted cost ties to the attached proposal.",f:["Accepted "+A+" = proposal "+A]}),
+ I({v:"clear",t:"Purchase Order",d:"‹doc 9›",c:"B",b:"Building 1",ven:"Vendor 9",due:20,h:{k:"same"},head:"Contract total found in the executed agreement.",f:["Grand total "+A]}),
+ I({v:"clear",t:"Invoice",d:"#5 · ‹doc 10›",c:"A",b:"Building 1",ven:"Vendor 1",due:31,h:{k:"same"},head:"Application foots and ties to the commitment.",f:["This period "+A]}),
+ // tied 3, vendor-tied 2, ungated 1
+ I({v:"tied",t:"Internal Change Risk",d:"‹doc 11›",c:"A",b:"Building 1",ven:"Vendor 10",due:6,h:{k:"new"},head:"Cost Impact ties to the proposal. Accepted cost is blank.",f:["Cost Impact "+A+" = proposal "+A]}),
+ I({v:"tied",t:"Internal Change Risk",d:"‹doc 12›",c:"B",b:"Building 2",ven:"Vendor 11",due:11,h:{k:"same"},head:"Cost Impact ties to the proposal. Accepted cost is blank.",f:["Cost Impact "+A+" = proposal "+A]}),
+ I({v:"tied",t:"Commitment Change Order",d:"‹doc 13›",c:"A",b:"Building 2",ven:"Vendor 12",due:18,h:{k:"same"},head:"Package ties to the support. One field is blank.",f:["Package "+A+" = support "+A]}),
+ I({v:"vendor-tied",t:"Internal Change Risk",d:"‹doc 14›",c:"B",b:"Building 1",ven:"Vendor 13",due:4,h:{k:"chg",was:"was Skipped"},head:"Vendor Proposed matches the proposal total.",f:["Vendor Proposed "+A+" = proposal "+A]}),
+ I({v:"vendor-tied",t:"Internal Change Risk",d:"‹doc 15›",c:"A",b:"Building 1",ven:"Vendor 14",due:14,h:{k:"same"},head:"Vendor Proposed matches the proposal total.",f:["Vendor Proposed "+A+" = proposal "+A]}),
+ I({v:"ungated",t:"Commitment Change Order",d:"‹doc 16›",c:"B",b:"Building 2",ven:"Vendor 15",due:null,h:{k:"same",since:17},head:"Figures check out. The workflow gate could not be read.",f:["Package "+A+" = proposal "+A]})
+];
+var CAUSES=[["cost-blank","Accepted cost is blank in Procore"],["no-support","No support attached"],["support-unread","Support could not be read"]];
+var SK=[
+ ["cost-blank","A","Building 1",{k:"new"}],["cost-blank","B","Building 2",{k:"new"}],
+ ["cost-blank","A","Building 1",{k:"same",since:62}],["cost-blank","A","Building 2",{k:"same",since:55}],
+ ["cost-blank","B","Building 1",{k:"same",since:48}],["cost-blank","B","Building 2",{k:"same",since:41}],
+ ["cost-blank","A","Building 1",{k:"same",since:34}],["cost-blank","A","Campus-wide",{k:"same",since:27}],
+ ["cost-blank","B","Building 1",{k:"same",since:20}],["cost-blank","B","Building 2",{k:"same",since:13}],
+ ["cost-blank","A","Building 2",{k:"same",since:13}],["cost-blank","B","Building 1",{k:"same",since:6}],
+ ["cost-blank","A","Building 1",{k:"same",since:6}],
+ ["no-support","A","Building 1",{k:"same",since:30}],["no-support","B","Building 2",{k:"same",since:16}],["no-support","B","Building 1",{k:"new"}],
+ ["support-unread","A","Building 2",{k:"chg",was:"new support added",since:9}],["support-unread","B","Building 1",{k:"same",since:9}]
+];
+var HEADS={"cost-blank":"Approved Customer Cost is blank on the record.","no-support":"No attachment on the record.","support-unread":"Support read timed out."};
+SK.forEach(function(s,i){ITEMS.push({v:"skipped",t:"Internal Change Risk",d:"‹doc "+(17+i)+"›",c:s[1],b:s[2],ven:"Vendor "+(16+i%6),due:5+i*3,h:s[3],cause:s[0],
+  head:i===16?"Support read failed: the PDF would not parse.":HEADS[s[0]]})});
+
+// ---- hash state
+var P={s:"default",t:"",w:"920",place:"meta",unch:"row",since:"all",sum:"1",ann:"1"};
+function readHash(){var h=location.hash.replace(/^#/,"");h.split("&").forEach(function(kv){var p=kv.split("=");if(p[0]&&p[1]!=null&&p[0] in P)P[p[0]]=decodeURIComponent(p[1])})}
+function link(o){var q=Object.assign({},P,o),out=[];for(var k in q){if(q[k]!=="")out.push(k+"="+q[k])}return "#"+out.join("&")}
+function esc(s){return String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;")}
+
+var VCOL={flagged:"var(--bad-fg)",clear:"var(--ok-fg)",tied:"var(--acc-fg)","vendor-tied":"var(--acc-fg)",ungated:"var(--acc-fg)",skipped:"var(--warn-fg)"};
+var VTXT={flagged:"Flagged",clear:"Clear",tied:"Ties out","vendor-tied":"Vendor tied",ungated:"Gate unknown",skipped:"Skipped"};
+var VCLS={flagged:"vflag",clear:"vclear",tied:"vtied","vendor-tied":"vvtied",ungated:"vgate"};
+var firstAnn={};
+
+// The rules in item-labels-notes.md, in code. sinceOn: which verdicts carry "since".
+function sinceOn(v){return P.since==="all"?(v!=="clear"&&v!=="tied"&&v!=="vendor-tied"):v==="flagged"}
+function first(){return P.s==="first-run"}
+function sinceText(it){
+  if(first()||!it.h.since||!sinceOn(it.v))return "";
+  return '<span class="since" style="color:'+VCOL[it.v]+'"> since '+D+' · <b>'+it.h.since+' days</b></span>';
+}
+// The change slot: New | Changed | Unchanged. Unchanged drops when "since" shows, or under the legend option.
+function chgLabel(it){
+  if(first())return "";
+  var k=it.h.k;
+  if(k==="new")return '<span class="hl new">New</span>';
+  if(k==="chg")return '<span class="hl chg">Changed</span> '+esc(it.h.was);
+  if(sinceText(it)||P.unch==="legend")return "";
+  return '<span class="hl same">Unchanged since last review</span>';
+}
+function wrapAnn(html,txt,kind){if(!html||!txt||firstAnn[txt])return html;firstAnn[txt]=1;return '<span class="'+(kind||"ann-new")+'" data-ann="'+txt+'">'+html+'</span>'}
+function dueSpan(a){if(a==null)return "";var col=a>30?"var(--bad-fg)":a>7?"var(--warn-fg)":"var(--ink3)";
+  return ' <span style="color:'+col+'">· step due '+D+', '+(a>0?a+" days ago":a<0?"in "+(-a)+" days":"today")+'</span>'}
+
+function itemRow(it){
+  var vlab='<span class="vlab" style="color:'+VCOL[it.v]+'">'+VTXT[it.v]+'</span>'+sinceText(it);
+  var cl=chgLabel(it);
+  var vfull=wrapAnn(vlab,sinceText(it)?"New: since and day count":"");
+  var meta, title;
+  if(P.place==="title"){
+    title=cl?wrapAnn('<span class="ven" style="margin:0">'+cl+'</span>',"New: history label (title row)"):"";
+    meta=vfull+' · ';
+  }else{
+    title="";
+    meta=vfull+' · '+(cl?wrapAnn(cl,"New: history label")+' · ':'');
+  }
+  return '<div class="row '+VCLS[it.v]+'"><div class="rh"><span class="doc">'+esc(it.t)+' · '+esc(it.d)+'</span>'+title+
+    '<span class="amt">'+A+'</span></div>'+
+    '<p class="ven">'+meta+'Campus '+it.c+' · '+esc(it.b)+' · '+esc(it.ven)+dueSpan(it.due)+'</p>'+
+    '<p class="head">'+esc(it.head)+'</p><ul class="f">'+it.f.map(function(x){return "<li>"+esc(x)+"</li>"}).join("")+'</ul>'+
+    '<div class="po">Commitment ‹id› · balance to finish '+A+'</div>'+
+    '<div class="acts">'+(it.v==="ungated"?'<button class="acc">Resolve the gate on this ↗</button>':'')+
+    '<span style="flex:1"></span><a href="#" onclick="return false">Show detail</a><a href="#" onclick="return false">Open in Procore</a></div></div>';
+}
+function skipLine(it,oneHead){
+  var cl=chgLabel(it), st=sinceText(it);
+  var lab=(st?'<span class="vlab" style="color:var(--warn-fg)">Skipped</span>'+st+' · ':'')+(cl?cl+' · ':'');
+  return '<div class="si"><div class="rh"><span class="doc">'+esc(it.t)+' · '+esc(it.d)+'</span><span class="amt">'+A+'</span></div>'+
+    '<p class="ven">'+lab+'Campus '+it.c+' · '+esc(it.b)+' · '+esc(it.ven)+' · <a href="#" onclick="return false">Open in Procore</a></p>'+
+    (oneHead?'':'<p class="note">'+esc(it.head)+'</p>')+'</div>';
+}
+function ofTotal(v,t){return String(v)===String(t)?String(t):v+'<span class="of"> of '+t+'</span>'}
+function cd(l,v,col){return '<div class="card"><div class="l">'+l+'</div><div class="v"'+(col?' style="color:'+col+'"':'')+'>'+v+'</div></div>'}
+
+function render(){
+  firstAnn={};
+  var filt=P.s==="filtered";
+  var all=ITEMS, vis=filt?all.filter(function(i){return i.c==="A"}):all;
+  function by(list,v){return list.filter(function(i){return i.v===v})}
+  function c(v){return ofTotal(by(vis,v).length,by(all,v).length)}
+  document.getElementById("sub").textContent=all.length+" awaiting your response · 41 suppressed because you cannot respond to them";
+  var nNew=vis.filter(function(i){return i.h.k==="new"}).length, nChg=vis.filter(function(i){return i.h.k==="chg"}).length;
+  var tail="";
+  if(first())tail=' · <span>First review: history labels start with the next run.</span>';
+  else if(P.sum==="1")tail=' · '+wrapAnn((nNew||nChg)?nNew+" new, "+nChg+" changed since last review":"Nothing new or changed since last review","New: change count");
+  document.getElementById("fresh").innerHTML='Reviewed 2 hours ago · '+D+tail;
+  var sel=document.getElementById("fCampus");sel.className=filt?"act":"";sel.options[0].text=filt?"Campus A":"All";
+  document.getElementById("cards").innerHTML=cd("Clear",c("clear"),"var(--ok-fg)")+cd("Flagged",c("flagged"),"var(--bad-fg)")+
+    cd("Ties out",c("tied"),"var(--acc-fg)")+cd("Vendor tied",c("vendor-tied"),"var(--acc-fg)")+cd("Gate unknown",c("ungated"),"var(--acc-fg)")+
+    cd("Skipped",c("skipped"),"var(--warn-fg)")+cd("Decidable",ofTotal(filt?"$‹a›":A,A));
+  document.getElementById("legend").hidden=!(P.unch==="legend"&&!first());
+  var hidden=all.length-vis.length;
+  var ready=vis.filter(function(i){return i.v==="clear"||i.v==="flagged"});
+  document.getElementById("rows").innerHTML=(hidden?'<p class="hid">'+hidden+' items hidden by the current filter. <a href="#" onclick="return false">Show everything</a></p>':'')+ready.map(itemRow).join("");
+  function sec(id,v,h2,lead){var l=by(vis,v);document.getElementById(id).innerHTML=l.length?'<h2>'+h2+' ('+c(v)+')</h2><p class="seclead">'+lead+'</p>'+l.map(itemRow).join(""):""}
+  sec("tiedwrap","tied","Ties out — one field blank in Procore","Support was read and the figures tie. One field is still blank in Procore. Not an approval — the response is still yours to make.");
+  sec("vtiedwrap","vendor-tied","Vendor tied — accepted cost and Cost Impact blank","Vendor Proposed matches the attached proposal total. The accepted cost and Cost Impact are blank, so no approved figure was checked.");
+  sec("ungatedwrap","ungated","Gate unresolved","The arithmetic on these checks out, but Procore will not answer whether you are a responder.");
+  // Skipped: one row per cause, largest first, count follows the filter.
+  var sk=by(vis,"skipped"), skAll=by(all,"skipped");
+  var groups=CAUSES.map(function(cz){return{key:cz[0],label:cz[1],items:sk.filter(function(i){return i.cause===cz[0]}),total:skAll.filter(function(i){return i.cause===cz[0]}).length}})
+    .filter(function(g){return g.items.length}).sort(function(a,b){return b.items.length-a.items.length});
+  var gh=groups.map(function(g,ix){
+    var nn=first()?0:g.items.filter(function(i){return i.h.k==="new"}).length;
+    var open=P.s==="skip-open"&&ix===0;
+    // One head for the whole group: say it once at the top, not on every item.
+    var heads={};g.items.forEach(function(i){heads[i.head]=1});var hk=Object.keys(heads),one=hk.length===1;
+    return '<details'+(open?' open':'')+' id="g-'+g.key+'"><summary>'+esc(g.label)+(nn?' <span class="hl new">'+nn+' new</span>':'')+
+      '<span class="n">'+ofTotal(g.items.length,g.total)+'</span></summary>'+(one?'<p class="si note">'+esc(hk[0])+'</p>':'')+
+      g.items.map(function(i){return skipLine(i,one)}).join("")+'</details>';
+  }).join("");
+  document.getElementById("skipwrap").innerHTML=sk.length?'<h2>Not ready for review ('+c("skipped")+')</h2>'+
+    '<p class="seclead">Not approved, not rejected. These sit on your gate step with no cost value, no attachment, or both. Grouped by cause; open a cause to see its items.</p>'+
+    '<div class="sg ann-new" id="skip-groups" data-ann="New: one row per cause, replaces one row per item">'+gh+'</div>':"";
+  // chrome
+  document.documentElement.setAttribute("data-theme",P.t||"");if(!P.t)document.documentElement.removeAttribute("data-theme");
+  document.getElementById("frame").style.width=P.w+"px";
+  document.body.classList.toggle("noann",P.ann!=="1");
+  chrome();
+}
+function chrome(){
+  function links(id,key,vals){var el=document.getElementById(id),b=el.querySelector("b").outerHTML;
+    el.innerHTML=b+vals.map(function(v){return '<a href="'+link((function(){var o={};o[key]=v[0];return o})())+'" class="'+(P[key]===v[0]?"on":"")+'">'+v[1]+'</a>'}).join("")}
+  links("mkState","s",[["default","Labels"],["skip-open","Skipped cause open"],["filtered","Filtered to Campus A"],["first-run","First run, no history"]]);
+  links("mkSize","w",[["390","390"],["920","920 (chat widget)"],["1200","1200"],["1600","1600"]]);
+  links("mkTheme","t",[["","System"],["light","Light"],["dark","Dark"]]);
+  var el=document.getElementById("mkOpt");
+  el.innerHTML='<b>Options</b>'+
+   '<a href="'+link({place:P.place==="meta"?"title":"meta"})+'" id="opt-place">Label place: '+(P.place==="meta"?"after the verdict (pick)":"title row")+'</a>'+
+   '<a href="'+link({unch:P.unch==="row"?"legend":"row"})+'" id="opt-unch">Unchanged: '+(P.unch==="row"?"on each row (pick)":"one legend line")+'</a>'+
+   '<a href="'+link({since:P.since==="all"?"flag":"all"})+'" id="opt-since">"since" on: '+(P.since==="all"?"every waiting verdict (pick)":"Flagged only")+'</a>'+
+   '<a href="'+link({sum:P.sum==="1"?"0":"1"})+'" id="opt-sum">Change count line: '+(P.sum==="1"?"shown (pick)":"hidden")+'</a>'+
+   '<a href="'+link({ann:P.ann==="1"?"0":"1"})+'">Notes on page: '+(P.ann==="1"?"shown":"hidden")+'</a>';
+}
+readHash();render();
+window.addEventListener("hashchange",function(){readHash();render()});
+</script>
+</body>
+</html>

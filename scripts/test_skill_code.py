@@ -838,12 +838,16 @@ def test_lone_script_ignores_stale_siblings():
                 shutil.rmtree(d, ignore_errors=True)
 
 
-def _repo_copy():
-    """A copy of the parts the checks read, with no git. The caller removes it."""
+def _repo_copy(parts=("scripts", "plugins", "docs")):
+    """A copy of the parts the checks read, with no git. A part is a folder or a root file. The
+    caller removes it."""
     d = tempfile.mkdtemp(dir=_run_folder())
-    for part in ("scripts", "plugins", "docs"):
-        shutil.copytree(os.path.join(REPO, part), os.path.join(d, part),
-                        ignore=shutil.ignore_patterns("__pycache__"))
+    for part in parts:
+        src = os.path.join(REPO, part)
+        if os.path.isdir(src):
+            shutil.copytree(src, os.path.join(d, part), ignore=shutil.ignore_patterns("__pycache__"))
+        else:
+            shutil.copy2(src, os.path.join(d, part))
     return d
 
 
@@ -881,6 +885,54 @@ def test_generated_section_is_current():
         out = _check_run(d)
         check("section: after --sync the copy names no generated section", "BUILT:page" not in out,
               out[-300:])
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+# What validate.py reads. The copy it runs on has no git, so its pin and version checks fail there.
+VALIDATE_PARTS = (".claude-plugin", ".github", "CLAUDE.md", "README.md", "decisions", "docs",
+                  "findings", "gaps", "plugins", "scripts")
+BUILD_INPUTS = ("dashboard_template.html", "dashboard.css", "dashboard.js")
+
+
+def _validate_notes(d):
+    """validate.py run on the copy d. Returns its output, and the notes it printed without their
+    `note: ` prefix. Only the notes are read: the exit code is not, because the copy fails its pins."""
+    r = subprocess.run([sys.executable, "-B", os.path.join(d, "scripts", "validate.py")],
+                       capture_output=True, text=True, encoding="utf-8", timeout=300, cwd=d,
+                       env=dict(os.environ, PYTHONUTF8="1"))
+    out = r.stdout + r.stderr
+    return out, [l[len("note: "):] for l in out.splitlines() if l.startswith("note: ")]
+
+
+def test_validate_asset_note_skips_build_inputs():
+    """validate.py notes an asset that SKILL.md never names. The one-file publish's build inputs
+    reach the page through the build, not through SKILL.md, so the note must not name them. Control:
+    a stray foo.txt beside them is still noted. That proves the notes printed, so a missing note
+    cannot pass by accident. Runs on a copy of the repo, for both shipped skills."""
+    skills = (("netsuite", NS), ("procore", PC))
+    d = _repo_copy(VALIDATE_PARTS)
+    try:
+        for name, root in skills:
+            assets = os.path.join(d, os.path.relpath(root, REPO), "assets")
+            held = [f for f in BUILD_INPUTS if os.path.isfile(os.path.join(assets, f))]
+            check("%s validate: the copy's assets hold the three build inputs (scope)" % name,
+                  len(held) == len(BUILD_INPUTS), held)
+            with open(os.path.join(assets, "foo.txt"), "w", encoding="utf-8") as f:
+                f.write("stray\n")
+        out, notes = _validate_notes(d)
+        check("validate asset note: the run prints its notes, with no traceback (scope)",
+              bool(notes) and "Traceback" not in out, out[-300:])
+        for name, root in skills:
+            skill = os.path.basename(root)
+            check("%s validate: a stray foo.txt in assets is noted (control)" % name,
+                  any("/%s] asset foo.txt is never referenced" % skill in n for n in notes),
+                  [n for n in notes if "foo.txt" in n])
+        for name, root in skills:
+            skill = os.path.basename(root)
+            for f in BUILD_INPUTS:
+                named = [n for n in notes if "/%s] asset %s is never referenced" % (skill, f) in n]
+                check("%s validate: %s is not noted as unreferenced" % (name, f), not named, named)
     finally:
         shutil.rmtree(d, ignore_errors=True)
 
@@ -3495,6 +3547,7 @@ def main():
     test_lone_script_publishes()
     test_lone_script_ignores_stale_siblings()
     test_generated_section_is_current()
+    test_validate_asset_note_skips_build_inputs()
     test_build_keeps_strings_and_refuses_unsafe_sources()
     test_shipped_script_fits_one_read()
     test_step0_copies_one_file()

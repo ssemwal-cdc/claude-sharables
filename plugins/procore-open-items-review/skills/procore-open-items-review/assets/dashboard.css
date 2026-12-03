@@ -59,7 +59,6 @@ a:hover{text-decoration:underline}
 .note{font-size:12.5px;color:var(--ink3);margin:6px 0 0}
 .empty{text-align:center;padding:42px 20px;color:var(--ink2);font-size:14px;background:var(--card);border:1px dashed var(--ctl);border-radius:var(--r2)}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
-.tog{cursor:pointer;user-select:none}
 .seclead{font-size:12.5px;color:var(--ink3);margin:4px 0 10px}
 .toolbar{display:flex;gap:8px 10px;align-items:center;flex-wrap:wrap;background:var(--card);border:1px solid var(--line);border-radius:var(--r2);padding:11px 13px;margin:16px 0 0;box-shadow:var(--sh1)}
 .fgrp{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;flex:0 0 auto}
@@ -72,6 +71,25 @@ input.search{width:auto;flex:1;min-width:130px;margin-top:0;font-size:12.5px;pad
 .chip:hover{background:var(--ctl-on)}
 .chip.on{background:var(--acc-bg);color:var(--acc-fg);border-color:var(--acc-line)}
 .hid{font-size:12.5px;color:var(--warn-fg);margin:9px 0 0}
+/*__SHARED:dash-history-css__*/
+/* History label: one span per row, on the meta line after the verdict. */
+.hl{font-size:11.5px;font-weight:600;line-height:1.5;padding:1px 8px;border-radius:999px;white-space:nowrap}
+.hl.new{background:var(--acc-bg);color:var(--acc-fg)}
+.hl.chg{box-shadow:inset 0 0 0 1px var(--acc-line);color:var(--acc-fg)}
+.hl.same{color:var(--ink3);font-weight:500;padding:0}
+.since b{font-weight:650;font-variant-numeric:tabular-nums}
+/*__END_SHARED:dash-history-css__*/
+/* Skipped items grouped by cause: one native details per cause, no script to open and close. */
+.sg{background:var(--card);border:1px solid var(--line);border-left:3px solid var(--warn-fg);border-radius:var(--r2);box-shadow:var(--sh1);overflow:hidden}
+.sg details+details{border-top:1px solid var(--line)}
+.sg summary{display:flex;align-items:baseline;gap:9px;padding:11px 16px;cursor:pointer;font-size:14px;font-weight:550;list-style:none}
+.sg summary::-webkit-details-marker{display:none}
+.sg summary::before{content:"\25B8";color:var(--ink3)}
+.sg details[open] summary::before{content:"\25BE"}
+.sg summary .n{margin-left:auto;font-weight:650;font-variant-numeric:tabular-nums}
+.si{padding:9px 16px 10px 32px;border-top:1px dashed var(--line)}
+.si .doc,.si .amt{font-size:13.5px}
+.si .note{margin:2px 0 0}
 /*__SHARED:dash-float-css__*/
 /* The widget iframe never scrolls. It is sized to its own content and the HOST page does the
    scrolling, so in here window.innerHeight === document.scrollHeight and window.scrollY is

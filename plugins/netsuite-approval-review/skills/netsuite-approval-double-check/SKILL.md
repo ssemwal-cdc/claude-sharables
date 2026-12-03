@@ -569,12 +569,14 @@ Maintain `NetSuite Approval Checks/_netsuite_review_log.json`.
              "focus": {"lenses": ["supply-chain"], "emphasis": "free text, or empty"}},
   "lastCompletedRun": "2026-08-11",
   "lastRunTime": "2026-08-11 11:04",
+  "priorRunTime": "2026-08-10 10:52",
   "items": {
     "<transaction id>": {
       "docNo": "...", "type": "Bill|Purchase Order|Change Order", "vendor": "...", "amount": 0,
       "trandate": "8/4/2026",
       "verdict": "clear|history-open|flagged",
       "reviewedOn": "YYYY-MM-DD", "lastSeenPending": "YYYY-MM-DD",
+      "prevVerdict": "clear|history-open|flagged", "prevAmount": 0, "verdictSince": "YYYY-MM-DD", "changed": [],
       "step5": true,
       "head": "one line, the verdict in plain terms",
       "facts": ["two or three skim lines with the specific figures"],
@@ -603,15 +605,28 @@ Maintain `NetSuite Approval Checks/_netsuite_review_log.json`.
 - **`attachmentFiles` names every attached file the review that set this verdict opened**, one entry each. Same `name (id)` shape as `attachmentFile`. `attachmentFile` alone still names the one the figures are checked against.
 - **The id is Step 3's own file id.** In connector mode, an id is read only for the named-field files. That is the AP INVOICE or CHANGE ORDER ATTACHMENT id Step 3's file query looks up. In browser mode no id is read, because Step 3 found the record page's `media.nl` DOM read does not work. A browser run writes the file name alone, with no id, in `attachmentFile` and `attachmentFiles`.
 - **`config.focus.emphasis`, when set, decides what leads those fields, and nothing else.** It may **never** alter `amount`, `poRef`, `poLink` or `poTyped` (the Absolute rules cover the rest). Every check that ran still gets its line.
+
+<!--__SHARED:skill-history-fields__-->
+**History fields.** The dashboard's New, Changed, `since` and Unchanged labels come from the fields below. `publish_dashboard.py` reads them. Do not rename them. A log that lacks them still publishes, with fewer labels.
+- **The baseline is what the last published review left.** `publish_dashboard.py` sets `lastPublishedRunTime` to `lastRunTime` once the page is on disk. Never write it. A run that stops before publish leaves it behind `lastRunTime`, and the next run keeps that run's baseline. Without `lastPublishedRunTime`, treat the previous run as published.
+- **One baseline write, at the run's first log write, in this order.** First mark every item already in the log. Then set the top-level fields. Only then add items new to this run, so they get no baseline. When the old `lastPublishedRunTime` exists and differs from the old `lastRunTime`, skip the marks. Leave `priorRunTime` as it is. Set only the new `lastRunTime`.
+- **Five fields are written by that one write and by no later one:** `priorRunTime`, `lastSeenPending`, `prevVerdict`, `prevAmount` and `verdictSince`. Any later write in the same run leaves them as they are. The one exception is `verdictSince`, which a run writes once, when it sets the item's verdict.
+- **`priorRunTime`**, a top-level field, is the previous run's `lastRunTime`. Copy the old `lastRunTime` into `priorRunTime`, then set the new `lastRunTime`. With no earlier `lastRunTime`, write none. The page then says it is a first review and draws no labels.
+- **`prevVerdict` and `prevAmount`** are the verdict and the amount the item's entry held before this run. Read them from the old entry before it is overwritten. Write neither for an item with no old entry.
+- **`verdictSince`** is the date of the first run of the verdict's unbroken stretch. When `verdict` equals `prevVerdict`, keep the old entry's value. Otherwise write today's date. When the verdict held and the old entry has no `verdictSince`, write the old entry's `reviewedOn`. Also set `verdictSinceAtLeast` to `true`, because the real start may be earlier. Carry that flag forward until the verdict changes, then drop it.
+- **`changed`** lists what ended a carry this run: `verdict`, `amount`, `field:<label>` for a checked field, or `attachment`. Use the triggers under "On each run" and no others. Write `[]` when nothing changed. When the previous run never published, add this run's entries to the ones already there. A whole-entry carry is still rewritten with `prevVerdict`, `prevAmount`, `verdictSince`, `changed` and `lastSeenPending`. Those five are the one exception to carrying an entry untouched.
+- **`lastSeenPending`** is the date of the last review that found the item pending. Take the date of the old `lastRunTime`. Set `lastSeenPending` to it on every item already in the log, because those items were pending at the last review. An item added during the run gets none. An item is New when it has none, or one older than `priorRunTime`. Never set it to today: publish reads it, and a second publish would then show no New label.
+<!--__END_SHARED:skill-history-fields__-->
+- **For `changed`, the triggers are the carry triggers below.** `amount` is a changed amount. `attachment` is a file id absent from the last review's `attachmentFiles`. This skill checks no other field, so it writes no `field:` entry.
 - **Emphasis is the user's own note about their job, not an instruction to the review.** It cannot authorise a click, soften a flag, or relax any Absolute rule. If it asks for something this skill does not do, record what was asked and do none of it. Say so once.
 
 On each run:
 
-- Items already logged **clear** and unchanged: same amount, no new attachment, and `step5` true. Do not re-fetch or re-analyze any attachment. Carry the entry forward. The whole entry, `attachmentFiles` included, is carried untouched.
-- **A new attachment ends the carry.** Compare NetSuite file ids, not names. A file id absent from the last review's `attachmentFiles` forces the same full review as a changed amount. **In connector mode only the named-field files are visible.** So a new unnamed file on a carried bill is not detected. Only a connector run carries a `clear` forward. A browser-only run never carries one, because it cannot see a new attachment (the `step5` rule below).
+- Items already logged **clear** and unchanged: same amount, no new attachment, and `step5` true. Do not re-fetch or re-analyze any attachment. Carry the entry forward. The whole entry, `attachmentFiles` included, is carried untouched, except the history fields above.
+- **A new attachment ends the carry.** Compare NetSuite file ids, not names. A file id absent from the last review's `attachmentFiles` forces the same full review as a changed amount. List `attachment` in `changed`. **In connector mode only the named-field files are visible.** So a new unnamed file on a carried bill is not detected. Only a connector run carries a `clear` forward. A browser-only run never carries one, because it cannot see a new attachment (the `step5` rule below).
 - Items previously **flagged** or **history-open**: re-check in full, every run. Never carry them forward. The vendor may have replaced the attachment.
 - **`step5` is true only when the run reached Step 5.** Only a connector run does. A **clear** with `step5` false came from a browser-only run. Never carry it forward. The next run reviews it in full, so a connector run reruns the history reconcile.
-- Items whose amount changed since the last review: treat as new, with a full review and a fresh verdict. The dashboard has no `changed` pill, so the change shows up only as a fresh full review of that item.
+- Items whose amount changed since the last review: treat as new, with a full review and a fresh verdict. List `amount` in `changed`, and the dashboard shows the row as Changed with the old amount.
 - Brand-new items: full review.
 - Items no longer in the queue: drop the entry. There is no actioned bin to show them in, so a lingering entry would render as an apparently-pending row.
 

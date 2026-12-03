@@ -747,6 +747,17 @@ def _run_build(d):
                           timeout=120)
 
 
+def _build_result(d):
+    """The build's result on folder `d`. A script with no section has no build to run, so its
+    publish runs on the same sources instead. A claim about the build is then judged on what the
+    tree ships, and the old code's failure is a real one, never a missing file."""
+    with open(os.path.join(d, "publish_dashboard.py"), encoding="utf-8") as f:
+        built = BUILT_BEGIN in f.read()
+    if built:
+        return _run_build(d)
+    return _publish_folder(d)[0]
+
+
 def _build_copy(d):
     """Run the build in a temp copy before it publishes, when the copy's script carries a section.
     A copy with no section publishes from its own bytes, so a control on the old code runs as it
@@ -902,7 +913,7 @@ def test_build_keeps_strings_and_refuses_unsafe_sources():
                 f.write(_asset(root, "dashboard.js") + TRICKY_JS)
             with open(os.path.join(d, "dashboard.css"), "w", encoding="utf-8") as f:
                 f.write(_asset(root, "dashboard.css") + TRICKY_CSS)
-            r = _run_build(d)
+            r = _build_result(d)
             check("%s build: sources that hold the tricky text build, exit 0" % name,
                   r.returncode == 0, (r.stderr or r.stdout)[-200:])
             r, html = _publish_folder(d)
@@ -915,7 +926,6 @@ def test_build_keeps_strings_and_refuses_unsafe_sources():
         finally:
             shutil.rmtree(d, ignore_errors=True)
 
-        orig = _section(_asset(root, "publish_dashboard.py"))
         for label, file, body, cause in (
                 ("triple quote", "dashboard.js", _asset(root, "dashboard.js") + triple, "'''"),
                 ("trailing backslash", "dashboard.css",
@@ -924,17 +934,19 @@ def test_build_keeps_strings_and_refuses_unsafe_sources():
             try:
                 with open(os.path.join(d, file), "w", encoding="utf-8") as f:
                     f.write(body)
-                r = _run_build(d)
+                script = os.path.join(d, "publish_dashboard.py")
+                with open(script, encoding="utf-8") as f:
+                    before = f.read()
+                r = _build_result(d)
                 out = r.stdout + r.stderr
                 check("%s build refuses a %s by name: exit non-zero, output names %s and the cause"
                       % (name, label, file), r.returncode != 0 and file in out and cause in out,
                       out[-300:])
                 check("%s build: the %s refusal is a named cause, not a traceback" % (name, label),
                       "Traceback" not in out, out[-300:])
-                after = _section(open(os.path.join(d, "publish_dashboard.py"),
-                                      encoding="utf-8").read())
-                check("%s build: the %s refusal writes no new section" % (name, label),
-                      orig is not None and after == orig, "section changed or missing")
+                with open(script, encoding="utf-8") as f:
+                    check("%s build: the %s refusal leaves publish_dashboard.py byte for byte"
+                          % (name, label), f.read() == before)
             finally:
                 shutil.rmtree(d, ignore_errors=True)
 

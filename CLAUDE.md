@@ -94,6 +94,7 @@ NODE_PATH=$(npm root -g) node scripts/measure_float.js   # the `shots` CI job ru
 - When a connector call is not a result set, switch to the browser route. `D34`, a failed call is unknown.
 - When the connector is absent, skip the connector checks in silence. `D69`, silence on an absent connector.
 - Name an expired connector session once near the headline. `D36`, say a stale session once.
+- Short progress messages in chat during a run are allowed. D‹progress-lines-allowed›, the final reply stays one headline.
 - State the connector as optional and say what it adds. `D35`, the connector is optional.
 - Read the configured queue source first. When it cannot be resolved, ask once. `D67`, ask once for the queue.
 - Ask whether an unknown item type is out of domain or merely unbuilt. `D73`, out of domain or unbuilt.
@@ -107,6 +108,7 @@ NODE_PATH=$(npm root -g) node scripts/measure_float.js   # the `shots` CI job ru
 - Retry an expired link at most twice, and name the outcome of every skip. `D27`, retry only an expired link.
 - Look at an image, and never let an OCR figure clear an item. `D25`, an OCR figure never clears.
 - Compare a blocked field inside the page, or report it unreadable. `D21`, never trust a blocked marker.
+- Return derived values, never the raw text of a field that trips the output filter. D‹derived-values-not-raw-fields›, a run finishes without blocked reads.
 - Run both plugins in auto permission mode. `D29`, auto mode, never skip-all.
 - Close every tab a run opened before the report, and never a tab the user opened. `D87`, a run closes its tabs.
 ### Recording

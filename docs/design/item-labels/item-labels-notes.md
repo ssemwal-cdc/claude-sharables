@@ -11,7 +11,9 @@ shipped page follows `prefers-color-scheme` only. The mockup adds a `data-theme`
 review. The builder must not ship that switch.
 
 Deep links: `#s=` state, `t=` theme, `w=` width. Options: `place=meta|title`, `unch=row|legend`,
-`since=all|flag`, `sum=1|0`, `ann=1|0` (the dashed notes on the page).
+`since=all|flag`, `sum=1|0`, `ann=1|0` (the dashed notes on the page). Focus ids for each pick:
+`hl-first` (item 3, the first row's label), `legend` (item 4), `since-first` (item 5), `chg-count`
+(item 6), and `skip-groups` (item 8, Procore only).
 
 ## 1. The label rules
 
@@ -19,7 +21,7 @@ Each row compares this run with the item's entry in the prior run's log.
 
 | This run, against the last review | Change slot | Verdict slot |
 |---|---|---|
-| Not in the last review's log | **New** | verdict only |
+| Not pending in the last review: no log entry, or its `lastSeenPending` is older than the last run | **New** | verdict only |
 | Verdict differs | **Changed** + `was <old verdict>` | verdict only (the clock restarts) |
 | Same verdict, but a carry-ending change: amount, a checked field, or a new attachment | **Changed** + what changed | `since` if the verdict qualifies |
 | Same verdict, nothing changed, and the verdict qualifies for `since` | none | **`<Verdict> since <date> · N days`** |
@@ -42,7 +44,8 @@ figure moved. `since` hides Unchanged, because the clock already says nothing ch
 
 Per item, in each skill's log (`_procore_review_log.json`, `_netsuite_review_log.json`):
 
-- `firstSeen`: the date of the first run that logged the item.
+- No `firstSeen`. New reads the existing `lastSeenPending`, so an item that left the queue and
+  came back shows New again.
 - `verdictSince`: the date of the first run of the current, unbroken verdict. It replaces a
   flag-only `first_flagged`, so one field serves every verdict.
 - `prevVerdict` and `prevAmount`: what the last review said. These are read from the prior entry
@@ -51,8 +54,8 @@ Per item, in each skill's log (`_procore_review_log.json`, `_netsuite_review_log
   nothing changed.
 - Procore skipped items only: `skipCause`, one key from item 8.
 
-Published per row, as one derived key: `hist: {k: "new"|"chg"|"same"|"unknown", was: "<text>",
-since: "<YYYY-MM-DD>"|null}`. Procore `publish_dashboard.py` `SKIPPED_KEYS` strips every key that it
+Published per row, as one derived key: `hist: {k: "new"|"chg"|"same", was: "<text>",
+since: "<YYYY-MM-DD>"|null, atLeast: true|absent}`. Procore `publish_dashboard.py` `SKIPPED_KEYS` strips every key that it
 does not list, so `hist` and `cause` must be added to that list. Run level: `firstRun: true` when the
 log had no prior run.
 
@@ -97,10 +100,12 @@ drawn here.
 
 - **First run** (no state file): no labels. The freshness line says "First review: history labels
   start with the next run." See `#s=first-run`.
-- **An item logged before this ships** (no `firstSeen`): `hist.k = "unknown"`. It shows no change
-  label and is never "New". Otherwise, the first run after release would label the whole queue New
-  (D41, three states, never a boolean). If its prior verdict matches, `since` shows "since at least
-  ‹last reviewedOn›".
+- **An item logged before this ships** (no `verdictSince`): its prior entry already holds
+  `verdict`, `amount` and `lastSeenPending`, so New, Changed and Unchanged work as in the table. It
+  is never New just because a field is missing (D41, three states, never a boolean). Only `since`
+  lacks a start date. It uses the prior `reviewedOn` and reads "since at least ‹date› · 17+ days",
+  with `atLeast: true`. Drawn on Procore doc 16 (Gate unknown, `since=all`) and NetSuite doc 4
+  (History open).
 
 ## 8. Procore skipped items, grouped by cause
 

@@ -157,7 +157,7 @@ var ITEMS=[
  I({v:"tied",t:"Commitment Change Order",d:"‹doc 13›",c:"A",b:"Building 2",ven:"Vendor 12",due:18,h:{k:"same"},head:"Package ties to the support. One field is blank.",f:["Package "+A+" = support "+A]}),
  I({v:"vendor-tied",t:"Internal Change Risk",d:"‹doc 14›",c:"B",b:"Building 1",ven:"Vendor 13",due:4,h:{k:"chg",was:"was Skipped"},head:"Vendor Proposed matches the proposal total.",f:["Vendor Proposed "+A+" = proposal "+A]}),
  I({v:"vendor-tied",t:"Internal Change Risk",d:"‹doc 15›",c:"A",b:"Building 1",ven:"Vendor 14",due:14,h:{k:"same"},head:"Vendor Proposed matches the proposal total.",f:["Vendor Proposed "+A+" = proposal "+A]}),
- I({v:"ungated",t:"Commitment Change Order",d:"‹doc 16›",c:"B",b:"Building 2",ven:"Vendor 15",due:null,h:{k:"same",since:17},head:"Figures check out. The workflow gate could not be read.",f:["Package "+A+" = proposal "+A]})
+ I({v:"ungated",t:"Commitment Change Order",d:"‹doc 16›",c:"B",b:"Building 2",ven:"Vendor 15",due:null,h:{k:"same",since:17,atLeast:true},head:"Figures check out. The workflow gate could not be read.",f:["Package "+A+" = proposal "+A]})
 ];
 var CAUSES=[["cost-blank","Accepted cost is blank in Procore"],["no-support","No support attached"],["support-unread","Support could not be read"]];
 var SK=[
@@ -191,7 +191,9 @@ function sinceOn(v){return P.since==="all"?(v!=="clear"&&v!=="tied"&&v!=="vendor
 function first(){return P.s==="first-run"}
 function sinceText(it){
   if(first()||!it.h.since||!sinceOn(it.v))return "";
-  return '<span class="since" style="color:'+VCOL[it.v]+'"> since '+D+' · <b>'+it.h.since+' days</b></span>';
+  // atLeast: an item logged before labels shipped. Its start date is the oldest review on record.
+  var al=it.h.atLeast;
+  return '<span class="since" style="color:'+VCOL[it.v]+'"> since '+(al?'at least ':'')+D+' · <b>'+it.h.since+(al?'+':'')+' days</b></span>';
 }
 // The change slot: New | Changed | Unchanged. Unchanged drops when "since" shows, or under the legend option.
 function chgLabel(it){
@@ -202,21 +204,22 @@ function chgLabel(it){
   if(sinceText(it)||P.unch==="legend")return "";
   return '<span class="hl same">Unchanged since last review</span>';
 }
-function wrapAnn(html,txt,kind){if(!html||!txt||firstAnn[txt])return html;firstAnn[txt]=1;return '<span class="'+(kind||"ann-new")+'" data-ann="'+txt+'">'+html+'</span>'}
+// Wraps the first instance of a part in a dashed note. The id is the focus target for the owner's pick.
+function wrapAnn(html,txt,kind,id){if(!html||!txt||firstAnn[txt])return html;firstAnn[txt]=1;return '<span class="'+(kind||"ann-new")+'"'+(id?' id="'+id+'"':'')+' data-ann="'+txt+'">'+html+'</span>'}
 function dueSpan(a){if(a==null)return "";var col=a>30?"var(--bad-fg)":a>7?"var(--warn-fg)":"var(--ink3)";
   return ' <span style="color:'+col+'">· step due '+D+', '+(a>0?a+" days ago":a<0?"in "+(-a)+" days":"today")+'</span>'}
 
 function itemRow(it){
   var vlab='<span class="vlab" style="color:'+VCOL[it.v]+'">'+VTXT[it.v]+'</span>'+sinceText(it);
   var cl=chgLabel(it);
-  var vfull=wrapAnn(vlab,sinceText(it)?"New: since and day count":"");
+  var vfull=sinceText(it)?wrapAnn(vlab,"New: since and day count","ann-new","since-first"):wrapAnn(vlab,"Today: verdict label","ann-today");
   var meta, title;
   if(P.place==="title"){
-    title=cl?wrapAnn('<span class="ven" style="margin:0">'+cl+'</span>',"New: history label (title row)"):"";
+    title=cl?wrapAnn('<span class="ven" style="margin:0">'+cl+'</span>',"New: history label (title row)","ann-new","hl-first"):"";
     meta=vfull+' · ';
   }else{
     title="";
-    meta=vfull+' · '+(cl?wrapAnn(cl,"New: history label")+' · ':'');
+    meta=vfull+' · '+(cl?wrapAnn(cl,"New: history label","ann-new","hl-first")+' · ':'');
   }
   return '<div class="row '+VCLS[it.v]+'"><div class="rh"><span class="doc">'+esc(it.t)+' · '+esc(it.d)+'</span>'+title+
     '<span class="amt">'+A+'</span></div>'+
@@ -246,7 +249,7 @@ function render(){
   var nNew=vis.filter(function(i){return i.h.k==="new"}).length, nChg=vis.filter(function(i){return i.h.k==="chg"}).length;
   var tail="";
   if(first())tail=' · <span>First review: history labels start with the next run.</span>';
-  else if(P.sum==="1")tail=' · '+wrapAnn((nNew||nChg)?nNew+" new, "+nChg+" changed since last review":"Nothing new or changed since last review","New: change count");
+  else if(P.sum==="1")tail=' · '+wrapAnn((nNew||nChg)?nNew+" new, "+nChg+" changed since last review":"Nothing new or changed since last review","New: change count","ann-new","chg-count");
   document.getElementById("fresh").innerHTML='Reviewed 2 hours ago · '+D+tail;
   var sel=document.getElementById("fCampus");sel.className=filt?"act":"";sel.options[0].text=filt?"Campus A":"All";
   document.getElementById("cards").innerHTML=cd("Clear",c("clear"),"var(--ok-fg)")+cd("Flagged",c("flagged"),"var(--bad-fg)")+
@@ -273,7 +276,7 @@ function render(){
       '<span class="n">'+ofTotal(g.items.length,g.total)+'</span></summary>'+(one?'<p class="si note">'+esc(hk[0])+'</p>':'')+
       g.items.map(function(i){return skipLine(i,one)}).join("")+'</details>';
   }).join("");
-  document.getElementById("skipwrap").innerHTML=sk.length?'<h2>Not ready for review ('+c("skipped")+')</h2>'+
+  document.getElementById("skipwrap").innerHTML=sk.length?'<h2><span class="ann-today" data-ann="Today: heading kept, no longer a toggle">Not ready for review ('+c("skipped")+')</span></h2>'+
     '<p class="seclead">Not approved, not rejected. These sit on your gate step with no cost value, no attachment, or both. Grouped by cause; open a cause to see its items.</p>'+
     '<div class="sg ann-new" id="skip-groups" data-ann="New: one row per cause, replaces one row per item">'+gh+'</div>':"";
   // chrome

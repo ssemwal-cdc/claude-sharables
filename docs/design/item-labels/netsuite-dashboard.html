@@ -77,7 +77,11 @@ input.search{flex:1;min-width:130px;font-family:inherit;font-size:12.5px;padding
 .mk a.on{background:var(--acc-bg);border-color:var(--acc-line)}
 .stage{overflow-x:auto;padding:16px 0 40px}
 .frame{margin:0 auto;border:1px dashed var(--ctl);background:var(--bg)}
-.ann-new{position:relative;outline:2px dashed var(--acc-fg);outline-offset:3px}
+.ann-new,.ann-today{position:relative;outline:2px dashed var(--acc-fg);outline-offset:3px}
+.ann-today{outline-color:var(--ctl2)}
+.ann-today::after{content:attr(data-ann);display:inline-block;margin-left:8px;vertical-align:1px;font:600 10.5px/1.6 -apple-system,Segoe UI,sans-serif;letter-spacing:0;text-transform:none;white-space:nowrap;padding:0 6px;border-radius:4px;background:var(--ctl2);color:var(--inv)}
+.noann .ann-today{outline:0}
+.noann .ann-today::after{display:none}
 .ann-new::after{content:attr(data-ann);display:inline-block;margin-left:8px;vertical-align:1px;font:600 10.5px/1.6 -apple-system,Segoe UI,sans-serif;letter-spacing:0;text-transform:none;white-space:nowrap;padding:0 6px;border-radius:4px;background:var(--acc-fg);color:var(--inv);pointer-events:none}
 .noann .ann-new{outline:0}
 .noann .ann-new::after{display:none}
@@ -123,7 +127,7 @@ var ITEMS=[
  {v:"flagged",t:"Vendor Bill",d:"‹doc 1›",ven:"Vendor 1",age:26,h:{k:"same",since:23},head:"Bill exceeds the remaining balance on the applied PO.",f:["Bill "+A+" against PO remaining "+A]},
  {v:"flagged",t:"Vendor Bill",d:"‹doc 2›",ven:"Vendor 2",age:3,h:{k:"chg",was:"was Clear"},head:"A second bill for the same period and amount is already approved.",f:["Matches bill ‹doc›, approved "+D]},
  {v:"flagged",t:"Change Order",d:"‹doc 3›",ven:"Vendor 3",age:11,h:{k:"chg",was:"amount was "+A,since:9},head:"Change order total does not match the attached quote.",f:["Change order "+A+" against quote "+A]},
- {v:"history-open",t:"Vendor Bill",d:"‹doc 4›",ven:"Vendor 4",age:19,h:{k:"same",since:16},head:"Bill ties. The PO's history has an open question.",f:["Bill "+A+" = invoice "+A],warn:"An earlier bill on this PO was paid without a receipt."},
+ {v:"history-open",t:"Vendor Bill",d:"‹doc 4›",ven:"Vendor 4",age:19,h:{k:"same",since:16,atLeast:true},head:"Bill ties. The PO's history has an open question.",f:["Bill "+A+" = invoice "+A],warn:"An earlier bill on this PO was paid without a receipt."},
  {v:"history-open",t:"Vendor Bill",d:"‹doc 5›",ven:"Vendor 5",age:1,h:{k:"new"},head:"Bill ties. The PO's history has an open question.",f:["Bill "+A+" = invoice "+A],warn:"Two bills on this PO share an invoice number."},
  {v:"clear",t:"Vendor Bill",d:"‹doc 6›",ven:"Vendor 6",age:0,h:{k:"new"},head:"Bill ties to the invoice and the PO.",f:["Bill "+A+" = invoice "+A]},
  {v:"clear",t:"Change Order",d:"‹doc 7›",ven:"Vendor 7",age:2,h:{k:"new"},head:"Change order ties to the attached quote.",f:["Change order "+A+" = quote "+A]},
@@ -146,7 +150,9 @@ function first(){return P.s==="first-run"}
 function sinceOn(v){return P.since==="all"?v!=="clear":v==="flagged"}
 function sinceText(it){
   if(first()||!it.h.since||!sinceOn(it.v))return "";
-  return '<span class="since" style="color:'+VCOL[it.v]+'"> since '+D+' · <b>'+it.h.since+' days</b></span>';
+  // atLeast: an item logged before labels shipped. Its start date is the oldest review on record.
+  var al=it.h.atLeast;
+  return '<span class="since" style="color:'+VCOL[it.v]+'"> since '+(al?'at least ':'')+D+' · <b>'+it.h.since+(al?'+':'')+' days</b></span>';
 }
 function chgLabel(it){
   if(first())return "";
@@ -155,12 +161,14 @@ function chgLabel(it){
   if(sinceText(it)||P.unch==="legend")return "";
   return '<span class="hl same">Unchanged since last review</span>';
 }
-function wrapAnn(html,txt){if(!html||!txt||firstAnn[txt])return html;firstAnn[txt]=1;return '<span class="ann-new" data-ann="'+txt+'">'+html+'</span>'}
+// Wraps the first instance of a part in a dashed note. The id is the focus target for the owner's pick.
+function wrapAnn(html,txt,kind,id){if(!html||!txt||firstAnn[txt])return html;firstAnn[txt]=1;return '<span class="'+(kind||"ann-new")+'"'+(id?' id="'+id+'"':'')+' data-ann="'+txt+'">'+html+'</span>'}
 function itemRow(it){
-  var vlab=wrapAnn('<span class="vlab" style="color:'+VCOL[it.v]+'">'+VTXT[it.v]+'</span>'+sinceText(it),sinceText(it)?"New: since and day count":"");
+  var vl='<span class="vlab" style="color:'+VCOL[it.v]+'">'+VTXT[it.v]+'</span>'+sinceText(it);
+  var vlab=sinceText(it)?wrapAnn(vl,"New: since and day count","ann-new","since-first"):wrapAnn(vl,"Today: verdict label","ann-today");
   var cl=chgLabel(it), title="", meta=vlab+' · ';
-  if(P.place==="title")title=cl?wrapAnn('<span class="ven" style="margin:0">'+cl+'</span>',"New: history label (title row)"):"";
-  else if(cl)meta+=wrapAnn(cl,"New: history label")+' · ';
+  if(P.place==="title")title=cl?wrapAnn('<span class="ven" style="margin:0">'+cl+'</span>',"New: history label (title row)","ann-new","hl-first"):"";
+  else if(cl)meta+=wrapAnn(cl,"New: history label","ann-new","hl-first")+' · ';
   var a=it.age;
   return '<div class="row '+VCLS[it.v]+'"><div class="rh"><span class="doc">'+esc(it.t)+' · '+esc(it.d)+'</span>'+title+'<span class="amt">'+A+'</span></div>'+
     '<p class="ven">'+meta+esc(it.ven)+' <span style="color:'+(a>14?"var(--bad-fg)":"var(--ink3)")+'">· '+a+' days pending'+(a>14?' · over 14d':'')+'</span></p>'+
@@ -178,7 +186,7 @@ function render(){
   document.getElementById("sub").textContent=all.length+" pending your approval";
   var nNew=vis.filter(function(i){return i.h.k==="new"}).length, nChg=vis.filter(function(i){return i.h.k==="chg"}).length, tail="";
   if(first())tail=' · First review: history labels start with the next run.';
-  else if(P.sum==="1")tail=' · '+wrapAnn((nNew||nChg)?nNew+" new, "+nChg+" changed since last review":"Nothing new or changed since last review","New: change count");
+  else if(P.sum==="1")tail=' · '+wrapAnn((nNew||nChg)?nNew+" new, "+nChg+" changed since last review":"Nothing new or changed since last review","New: change count","ann-new","chg-count");
   document.getElementById("fresh").innerHTML='Reviewed 2 hours ago · '+D+tail;
   var sel=document.getElementById("fType");sel.className=filt?"act":"";sel.options[0].text=filt?"Vendor Bill":"All";
   document.getElementById("cards").innerHTML=cd("Clear",ofTotal(n(vis,"clear"),n(all,"clear")),"var(--ok-fg)")+

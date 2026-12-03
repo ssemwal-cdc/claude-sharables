@@ -24,7 +24,7 @@ Derived values keep the raw text out of the read. The review still gets every am
 **Evidence.**
 
 - Owner ruling, 2026-11-30 12:31 CST, in chat.
-- Seen 2026-11-30 in a Procore run. F‹procore-run-nov30-field-notes›, the field-run finding, records it: the ICR `description` text tripped the output filter when read back raw. The text holds URL query strings. A subtype string that looks like Base64 tripped the filter too.
+- Seen 2026-11-30 in a Procore run. F218, the field-run finding, records it: the ICR `description` text tripped the output filter when read back raw. The text holds URL query strings. A subtype string that looks like Base64 tripped the filter too.
 - F168, the output filter blanks one field, not the call.
 
 **Checks.** none

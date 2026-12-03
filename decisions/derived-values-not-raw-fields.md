@@ -1,5 +1,5 @@
 ---
-id: pending
+id: D121
 slug: derived-values-not-raw-fields
 kind: decision
 status: settled

@@ -1,5 +1,5 @@
 ---
-id: pending
+id: D122
 slug: progress-lines-allowed
 kind: decision
 status: settled

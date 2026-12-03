@@ -1,0 +1,8 @@
+{
+  "name": "claude-sharables-ci-tools",
+  "private": true,
+  "description": "Pins the Playwright that scripts/measure_float.js drives in the shots CI job. Ships nothing.",
+  "devDependencies": {
+    "playwright": "1.65.0"
+  }
+}

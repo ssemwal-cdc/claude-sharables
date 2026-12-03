@@ -7,7 +7,7 @@ date: 2026-10-07
 ---
 # A skipped row publishes compact
 
-**Rule.** A skipped item carries only its key, link fields, head, attachment names and amount. The publish script strips every comment from the page except the two data markers. It writes no second copy.
+**Rule.** A skipped item carries only the keys in `SKIPPED_KEYS`. They are its key, link fields, head, attachment names, amount, `hist` and `cause`. The publish script strips every comment from the page except the two data markers. It writes no second copy.
 
 Detail on a flagged or clear row is capped at 240 characters. The full text is one read-only `sendPrompt` click away. The cap lives in shared block `pub-detail-cap`.
 

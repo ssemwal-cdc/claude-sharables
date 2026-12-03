@@ -21,7 +21,7 @@ The labels compare the log with the last review the reviewer was shown. A run th
 
 The log keeps the verdict before any demotion, and publish demotes it. Publish therefore runs the last review's verdict through the same demotion before it compares. Without that, a demoted row reads "Changed, was Clear" on every run.
 
-Precedence is New, then Changed, then `since`. A row that just changed starts its clock over, so `since` never sits beside Changed.
+Precedence is New, then Changed, then `since`. `hist_for` returns no `since` on a New row or a verdict change, because a new verdict starts its clock over. A Changed row can have a different cause: an amount, a field or an attachment. It keeps its verdict, so it shows `since` beside Changed.
 
 **Evidence.**
 
@@ -29,9 +29,9 @@ Precedence is New, then Changed, then `since`. A row that just changed starts it
 - The session's picks under that ruling:
   - `since` shows on a waiting verdict that held through the last review, counted in calendar days.
   - Grouped Procore skips keep each item's Read and Carried lists.
-- Departs from: the pick that `since` shows on every waiting verdict. The precedence above hides it beside New and Changed. The owner has not ruled on the departure.
+- Departs from: the pick that `since` shows on every waiting verdict. New rows and verdict-change rows show no `since`. The owner has not ruled on the departure.
 
-**Checks.** `scripts/test_skill_code.py`, section 30, publishes both dashboards from fixture logs and reads each row's label. Test cases for the publish stamp, the kept baseline and the demoted last verdict are owed to a test author.
+**Checks.** `scripts/test_skill_code.py`, section 30, publishes both dashboards from fixture logs and reads each row's label. Cases in that file cover the publish stamp, the kept baseline and the demoted last verdict.
 
 Kind: process
 Home: plugins/_shared/skill-history-fields.block

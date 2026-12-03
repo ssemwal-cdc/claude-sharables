@@ -110,17 +110,28 @@ Covered:
                            sets __dashOK, inline and CDN.
  27. Shell assets        - shared_blocks' verdict check fails a shell (data-dash= tags) that
                            has no dashboard.js beside it.
- 28. Pinned shell       - a shipped pinned shell, published with --cdn, carries exactly
-                           its two CDN tags (integrity, crossorigin) and no asset bytes, at an
-                           empty and a full-size queue. An --inline control holds the code.
+ 28. Pinned shell       - a shipped pinned shell, published with --cdn, writes exactly its one
+                           pinned stylesheet link (integrity, crossorigin) and no script tag, and
+                           no asset bytes, at an empty and a full-size queue. An --inline control
+                           holds the code. The script is created by code (case 30).
  29. Default inline     - a shipped pinned shell, published with no flag, inlines its stylesheet
                            and script: no data-dash tag, no CDN URL, every code line in the page.
                            --inline publishes the same page byte for byte.
+ 30. CDN script by code - the --cdn page's guard creates the dashboard script by code and attaches
+                           it: its src is the commit-pinned dashboard.js URL, its integrity is
+                           sha384 of 64 base64 characters, its crossOrigin is anonymous. Read in
+                           the harness at the widget's state (readyState complete).
+ 31. CDN banner paths   - the created script's error event draws the one CDN banner, which names
+                           cdn.jsdelivr.net and hides .wrap. A script that never reports, with
+                           __dashOK unset, draws it at the guard's 8 s CDN wait, not before.
+ 32. Default no script  - control: the default publish has no code that creates a script, and the
+                           --cdn page's inline scripts run in the harness with no error.
 
 Usage:  python3 scripts/test_skill_code.py
-Needs node on PATH for 1-3, 16, 18, 21 and 25; those are skipped with a notice if it is missing.
+Needs node on PATH for 1-3, 16, 18, 21, 25 and 30-32; those are skipped with a notice if it is missing.
 """
 import ast, atexit, json, os, re, shutil, subprocess, sys, tempfile, time, uuid
+from html.parser import HTMLParser
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NS = os.path.join(REPO, "plugins/netsuite-approval-review/skills/"
@@ -132,7 +143,8 @@ failures = []
 
 
 def check(name, ok, detail=""):
-    print(("  PASS  " if ok else "  FAIL  ") + name + (("  - " + str(detail)) if detail and not ok else ""))
+    # A FAIL line starts at column 0: red-run's classifier reads only that form as an assert.
+    print(("  PASS  " if ok else "FAIL  ") + name + (("  - " + str(detail)) if detail and not ok else ""))
     if not ok:
         failures.append(name)
 
@@ -2552,17 +2564,45 @@ function advance(ms){
 function wrapHidden(){
   return WRAP.style.display === "none" || WRAP.style.visibility === "hidden" || WRAP.hidden === true;
 }
+var created = [];
+function Elem(tag){ this.tag = tag; this.style = {}; this.attrs = {}; this.listeners = {}; }
+Elem.prototype.setAttribute = function(k, v){ this.attrs[k] = String(v); };
+Elem.prototype.getAttribute = function(k){ return this.attrs.hasOwnProperty(k) ? this.attrs[k] : null; };
+Elem.prototype.addEventListener = function(t, f){ (this.listeners[t] = this.listeners[t] || []).push(f); };
+function prop(el, k){ return el[k] !== undefined ? el[k] : el.attrs[k]; }
+function ser(el){ return {tag: el.tag, src: prop(el, "src"), integrity: prop(el, "integrity"),
+  crossOrigin: el.crossOrigin !== undefined ? el.crossOrigin : el.attrs.crossorigin,
+  dash: el.attrs["data-dash"]}; }
+function put(isBody, el){
+  if (!el || !el.tag) return el;
+  if (el.tag === "script") created.push(el);
+  else if (isBody) shown.unshift(el);
+  return el;
+}
+function Parent(tag, isBody){
+  return {tag: tag, firstChild: null,
+    appendChild: function(el){ return put(isBody, el); },
+    append: function(el){ put(isBody, el); },
+    insertBefore: function(el){ return put(isBody, el); },
+    removeChild: function(el){ var i = shown.indexOf(el); if (i >= 0) shown.splice(i, 1); return el; }};
+}
 var document = {
   readyState: STATE,
   getElementById: function(id){ return id === "__complete" && COMPLETE ? {} : null; },
-  querySelector: function(sel){ return /wrap/.test(sel) ? WRAP : null; },
+  querySelector: function(sel){
+    if (sel === "head") return document.head;
+    if (sel === "body") return document.body;
+    return /wrap/.test(sel) ? WRAP : null; },
   querySelectorAll: function(sel){
-    return sel === "[data-dash]" ? TAGS : (/wrap/.test(sel) ? [WRAP] : []); },
+    return sel === "[data-dash]" ? TAGS.concat(created.filter(function(el){
+      return el.attrs["data-dash"] !== undefined; })) : (/wrap/.test(sel) ? [WRAP] : []); },
   getElementsByClassName: function(name){ return name === "wrap" ? [WRAP] : []; },
-  createElement: function(){ return {style: {}}; },
-  body: {firstChild: null,
-         insertBefore: function(el){ shown.unshift(el); },
-         removeChild: function(el){ var i = shown.indexOf(el); if (i >= 0) shown.splice(i, 1); }},
+  getElementsByTagName: function(t){
+    return t === "head" ? [document.head] : (t === "body" ? [document.body] : []); },
+  createElement: function(tag){ return new Elem(String(tag).toLowerCase()); },
+  head: Parent("head", false),
+  documentElement: Parent("html", false),
+  body: Parent("body", true),
   addEventListener: function(t, f){ if (t === "DOMContentLoaded") dcl.push(f); }};
 """
 
@@ -2572,8 +2612,13 @@ STEPS.forEach(function(s){
   else if (s[0] === "dcl") dcl.forEach(function(f){ f(); });
   else if (s[0] === "advance") advance(s[1]);
   else if (s[0] === "settle") window.__dashSettle(s[1]);
+  else if (s[0] === "fire") created.forEach(function(el){
+    var ev = {type: s[1], target: el};
+    if (typeof el["on" + s[1]] === "function") el["on" + s[1]](ev);
+    (el.listeners[s[1]] || []).forEach(function(f){ f(ev); });
+  });
   else if (s[0] === "snap") snaps.push({label: s[1], now: now, armed: armed.slice(),
-    wrapHidden: wrapHidden(),
+    wrapHidden: wrapHidden(), created: created.map(ser),
     banners: shown.map(function(el){
       return {text: el.textContent, style: el.style, className: el.className || ""}; })});
 });
@@ -2582,16 +2627,83 @@ console.log(JSON.stringify(snaps).replace(/[\u0080-￿]/g, function(c){
 """
 
 
-def _guard_run(tpl_text, steps, state="loading", complete=True, tags=0):
-    """Run the guard in tpl_text through `steps` and return the snaps. `tags` is the number of
-    data-dash elements the document holds (a CDN page has 2, an inline page 0)."""
-    script = re.search(r"<script>(.*?)</script>", tpl_text, re.S).group(1)
+class _Page(HTMLParser):
+    """What the checks read from a page: every start tag with its attributes, and the body of each
+    inline script (one with no src), in document order. Script bodies are CDATA to the parser."""
+    def __init__(self):
+        HTMLParser.__init__(self)
+        self.tags, self.bodies, self._body = [], [], None
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        self.tags.append((tag, a))
+        if tag == "script":
+            self._body = None if "src" in a else ""
+
+    def handle_data(self, data):
+        if self._body is not None:
+            self._body += data
+
+    def handle_endtag(self, tag):
+        if tag == "script" and self._body is not None:
+            self.bodies.append(self._body)
+            self._body = None
+
+
+def _parse(html):
+    p = _Page()
+    p.feed(html)
+    p.close()
+    return p
+
+
+def _dash_elements(html):
+    """Every start tag that carries data-dash, as (tag, attrs): the tags the guard counts."""
+    return [(t, a) for t, a in _parse(html).tags if "data-dash" in a]
+
+
+def _scripts_with_src(html):
+    """The attributes of every <script> that names a src. A written dashboard.js tag is one."""
+    return [a for t, a in _parse(html).tags if t == "script" and "src" in a]
+
+
+def _harness_run(js, steps, state, complete, tags):
+    """Run `js` on the guard harness through `steps`. Returns (rc, stdout, stderr). `tags` is the
+    number of data-dash elements the document holds before any script runs."""
     head = GUARD_HARNESS % {"steps": json.dumps(steps), "complete": "true" if complete else "false",
                             "state": json.dumps(state), "tags": json.dumps([{}] * tags)}
-    rc, out, err = run_node(head + script + GUARD_RUN)
+    return run_node(head + js + GUARD_RUN)
+
+
+def _guard_run(tpl_text, steps, state="loading", complete=True, tags=0):
+    """Run the guard in tpl_text through `steps` and return the snaps. `tags` is the number of
+    data-dash elements the document holds (a CDN page has 2, an inline page 0). The guard is the
+    page's first inline script; an inline page's dashboard code follows it and is not run here."""
+    script = re.search(r"<script>(.*?)</script>", tpl_text, re.S).group(1)
+    rc, out, err = _harness_run(script, steps, state, complete, tags)
     if rc != 0:
         sys.exit("ABORT: guard harness failed: %s" % (err or out))
     return json.loads(out.splitlines()[-1])
+
+
+def _page_run(html, steps, state="complete", complete=True):
+    """Run every inline script of a page, in document order, through `steps`. The page's own
+    data-dash elements are the tags the guard counts before any script runs. Returns (rc, snaps,
+    stderr); snaps is [] when a script failed. Use it only on a page with no dashboard code
+    inlined (a --cdn page, or a shell), since that code would run against the stub document."""
+    rc, out, err = _harness_run("\n;\n".join(_parse(html).bodies), steps, state, complete,
+                                len(_dash_elements(html)))
+    if rc != 0 or not out:
+        return rc or 1, [], err or out
+    return 0, json.loads(out.splitlines()[-1]), ""
+
+
+def _cdn_run(text, steps, state="loading"):
+    """The shell or a --cdn page through `steps` with _page_run; a failed harness aborts the run."""
+    rc, snaps, err = _page_run(text, steps, state)
+    if rc != 0:
+        sys.exit("ABORT: guard harness failed: %s" % err)
+    return snaps
 
 
 def _snap(snaps, label):
@@ -2700,11 +2812,12 @@ def _banner_scenarios(root, log, stem):
         runs[("inline-code", state)] = _guard_run(pub, INLINE_CODE, state, True, 0)
         runs[("inline-nocode", state)] = _guard_run(pub, INLINE_NOCODE, state, True, 0)
     runs["cut"] = _guard_run(pub.replace(COMPLETE_DIV, ""), CUT, "loading", False, 0)
-    cdn_tags = _data_dash_tags(tpl)
+    # The CDN runs count the shell's own data-dash tags; the guard's script, created by code,
+    # adds its own tag when it carries data-dash, so the page counts both CDN loads.
     for form, text in (("placeholder", tpl), ("pinned", _pinned(tpl))):
-        runs[("cdn-error", form)] = _guard_run(text, CDN_ERROR, "loading", True, cdn_tags)
-        runs[("cdn-both", form)] = _guard_run(text, CDN_BOTH, "loading", True, cdn_tags)
-    runs["cdn-slow"] = _guard_run(tpl, CDN_SLOW, "loading", True, cdn_tags)
+        runs[("cdn-error", form)] = _cdn_run(text, CDN_ERROR)
+        runs[("cdn-both", form)] = _cdn_run(text, CDN_BOTH)
+    runs["cdn-slow"] = _cdn_run(tpl, CDN_SLOW)
     return r, pub, runs
 
 
@@ -2736,9 +2849,12 @@ def test_guard_banners():
         if runs is None:
             continue
         tpl = _asset(root, "dashboard_template.html")
-        check("%s banners: the shell has two data-dash tags and the --inline page none" % name,
-              _data_dash_tags(tpl) == 2 and _data_dash_tags(pub) == 0,
-              (_data_dash_tags(tpl), _data_dash_tags(pub)))
+        check("%s banners: the shell's only written data-dash tag is its stylesheet link" % name,
+              [t for t, _ in _dash_elements(tpl)] == ["link"], _dash_elements(tpl))
+        check("%s banners: the shell writes no script tag with a src" % name,
+              _scripts_with_src(tpl) == [], _scripts_with_src(tpl))
+        check("%s banners: the --inline page holds no data-dash tag" % name,
+              _data_dash_tags(pub) == 0, _data_dash_tags(pub))
         check("%s banners: the inline page holds its __complete marker once, so it can be cut"
               % name, pub.count(COMPLETE_DIV) == 1, pub.count(COMPLETE_DIV))
 
@@ -2862,11 +2978,11 @@ def test_guard_early_error_and_late_code():
             continue
         tpl = _asset(root, "dashboard_template.html")
 
-        started = _snap(_guard_run(tpl, EARLY_ERROR, "loading", True, 2), "started")["banners"]
+        started = _snap(_cdn_run(tpl, EARLY_ERROR), "started")["banners"]
         check("%s early CDN error: the banner is up when the guard starts, not 8 s later" % name,
               len(started) == 1 and "cdn.jsdelivr.net" in _first_text(started),
               [b["text"][:90] for b in started])
-        after = _snap(_guard_run(tpl, EARLY_ERROR_AFTER_START, "complete", True, 2), "error")
+        after = _snap(_cdn_run(tpl, EARLY_ERROR_AFTER_START, "complete"), "error")
         check("%s early CDN error, control: the same error after the guard started is at once"
               % name, len(after["banners"]) == 1 and "cdn.jsdelivr.net" in _first_text(after["banners"]),
               [b["text"][:90] for b in after["banners"]])
@@ -2885,7 +3001,7 @@ def test_guard_early_error_and_late_code():
         check("%s inline timeout: nothing raises a banner again after the code lands" % name,
               _snap(late, "later")["banners"] == [], len(_snap(late, "later")["banners"]))
 
-        late = _guard_run(tpl, CDN_LATE, "loading", True, 2)
+        late = _cdn_run(tpl, CDN_LATE)
         armed = _snap(late, "timeout")["armed"]
         check("%s CDN timeout: the guard armed its 8 s CDN timer" % name, 8000 in armed, armed)
         check("%s CDN timeout: one banner at 8 s, and it hides .wrap" % name,
@@ -2965,9 +3081,20 @@ def _asset_lines(root, pub):
     return lines
 
 
-def _is_pinned_cdn_tag(tag):
-    return (re.search(r"https://cdn\.jsdelivr\.net/gh/[^/]+/[^@]+@[0-9a-f]{40}/", tag) is not None
-            and 'integrity="sha384-' in tag and 'crossorigin="anonymous"' in tag)
+def _pinned_url(root):
+    """The commit-pinned jsDelivr URL of this plugin's dashboard.js, as a regex: the form every pin
+    takes. The commit is any 40-hex sha; the value is the pin checker's job, not this test's."""
+    rel = os.path.relpath(os.path.join(root, "assets", "dashboard.js"), REPO).replace(os.sep, "/")
+    return re.compile(r"https://cdn\.jsdelivr\.net/gh/ssemwal-cdc/claude-sharables@[0-9a-f]{40}/"
+                      + re.escape(rel) + r"\Z")
+
+
+def _is_pinned_link(attrs):
+    """A stylesheet link at a commit-pinned jsDelivr URL, with its sha384 integrity and crossorigin."""
+    return (re.fullmatch(r"https://cdn\.jsdelivr\.net/gh/[^/]+/[^@]+@[0-9a-f]{40}/\S+",
+                         attrs.get("href", "")) is not None
+            and attrs.get("integrity", "").startswith("sha384-")
+            and attrs.get("crossorigin") == "anonymous")
 
 
 def _shipped_cases():
@@ -2976,14 +3103,19 @@ def _shipped_cases():
             ("netsuite", NS, "_netsuite_review_log.json", _big_netsuite_log(), _EMPTY_NETSUITE))
 
 
-def _pinned_shell_tags(name, root, pub):
-    """The scope every shipped-shell case checks first: the shell's two asset tags are pinned, so
-    each names a commit and holds no __PIN_ token. Returns the tags, or None when the scope fails."""
-    shell_tags = pub.ASSET_TAG.findall(_asset(root, "dashboard_template.html"))
-    pinned = len(shell_tags) == 2 and all("__PIN_" not in t for t in shell_tags)
-    check("%s pinned shell: the shipped shell's two asset tags carry no __PIN_ token" % name,
-          pinned, shell_tags)
-    return shell_tags if pinned else None
+def _pinned_shell_tags(name, root):
+    """The scope every shipped-shell case checks first: the shell writes one data-dash tag, its
+    stylesheet link, and no __PIN_ token appears anywhere in the shell. The dashboard script is not
+    written; the guard creates it (case 30). Returns the link's attributes in a list, or None when
+    the scope fails."""
+    shell = _asset(root, "dashboard_template.html")
+    written = [t for t, _ in _dash_elements(shell)]
+    only_link = written == ["link"]
+    check("%s pinned shell: the shell's only written asset tag is its stylesheet link" % name,
+          only_link, written)
+    check("%s pinned shell: no __PIN_ token appears anywhere in the shell" % name,
+          "__PIN_" not in shell)
+    return [a for _, a in _dash_elements(shell)] if only_link and "__PIN_" not in shell else None
 
 
 def test_default_publish_inlines_shell():
@@ -2995,7 +3127,7 @@ def test_default_publish_inlines_shell():
     scheme and the host together, never the host alone."""
     for name, root, stem, full, empty in _shipped_cases():
         pub = _load_publish(root, "def_" + name)
-        if _pinned_shell_tags(name, root, pub) is None:
+        if _pinned_shell_tags(name, root) is None:
             continue
         lines = _asset_lines(root, pub)
         check("%s default publish: the assets have code lines to look for" % name, len(lines) > 0)
@@ -3022,13 +3154,14 @@ def test_default_publish_inlines_shell():
 
 
 def test_pinned_shell_publishes_cdn_tags():
-    """With --cdn, a pinned shell carries exactly its two pinned CDN tags and no asset bytes, at an
-    empty and a full-size queue. The --inline page of the same shell is the control: it carries no
-    data-dash tag and holds the code's own lines."""
+    """With --cdn, a pinned shell writes exactly its one pinned stylesheet link and no script tag, and
+    no asset bytes, at an empty and a full-size queue. The script is created by code (case 30).
+    The --inline page of the same shell is the control: it carries no data-dash tag and holds the
+    code's own lines."""
     for name, root, stem, full, empty in _shipped_cases():
         pub = _load_publish(root, "pin_" + name)
-        shell_tags = _pinned_shell_tags(name, root, pub)
-        if shell_tags is None:
+        shell_links = _pinned_shell_tags(name, root)
+        if shell_links is None:
             continue
         lines = _asset_lines(root, pub)
         check("%s pinned shell: the assets have code lines to look for" % name, len(lines) > 0)
@@ -3038,12 +3171,15 @@ def test_pinned_shell_publishes_cdn_tags():
                   r.returncode == 0 and html != "", (r.stderr or r.stdout)[-200:])
             if r.returncode != 0 or not html:
                 continue
-            page_tags = pub.ASSET_TAG.findall(html)
-            check("%s pinned shell (%s): the page carries exactly the shell's two tags"
-                  % (name, size), page_tags == shell_tags, page_tags)
-            check("%s pinned shell (%s): each tag is a pinned CDN tag with integrity and crossorigin"
-                  % (name, size), len(page_tags) == 2 and all(_is_pinned_cdn_tag(t) for t in page_tags),
-                  page_tags)
+            page = _dash_elements(html)
+            check("%s pinned shell (%s): the page writes exactly one data-dash tag, the stylesheet link"
+                  % (name, size), [t for t, _ in page] == ["link"], [t for t, _ in page])
+            check("%s pinned shell (%s): the link is the shell's own link, unchanged" % (name, size),
+                  [a for _, a in page] == shell_links, [a for _, a in page])
+            check("%s pinned shell (%s): the link is pinned, with integrity and crossorigin"
+                  % (name, size), len(page) == 1 and _is_pinned_link(page[0][1]), page)
+            check("%s pinned shell (%s): no script names a src, so no dashboard.js tag is written"
+                  % (name, size), _scripts_with_src(html) == [], _scripts_with_src(html)[:1])
             check("%s pinned shell (%s): no <style> element is inlined" % (name, size),
                   "<style" not in html)
             check("%s pinned shell (%s): no stylesheet or script line is inlined" % (name, size),
@@ -3054,6 +3190,141 @@ def test_pinned_shell_publishes_cdn_tags():
                   % (name, size), _data_dash_tags(inl) == 0, _data_dash_tags(inl))
             check("%s pinned shell (%s), --inline control: the page holds the code's lines"
                   % (name, size), any(l in inl for l in lines))
+
+
+def test_cdn_script_created_by_code():
+    """Contract 30: a --cdn page's guard creates the dashboard script by code and attaches it. The
+    script's src is the commit-pinned dashboard.js URL, its integrity is a sha384 of 64 base64
+    characters, and its crossOrigin is anonymous, as a property or an attribute. Read in the
+    harness at the widget's own state (readyState complete), after the zero-delay timers run."""
+    for name, root, stem, full, empty in _shipped_cases():
+        want = _pinned_url(root)
+        for size, log in (("empty", empty), ("full", full)):
+            r, html = _publish_page(root, stem, log, flags=("--cdn",))
+            if r.returncode != 0 or not html:
+                check("%s CDN page (%s): publish with --cdn runs" % (name, size), False,
+                      (r.stderr or r.stdout)[-200:])
+                continue
+            rc, snaps, err = _page_run(html, [["advance", 0], ["snap", "load"]])
+            if rc != 0 or not snaps:
+                check("%s CDN page (%s): the page's scripts run in the harness" % (name, size),
+                      False, err[-200:])
+                continue
+            made = _snap(snaps, "load")["created"]
+            check("%s CDN page (%s): the guard creates one script by code and attaches it"
+                  % (name, size), len(made) == 1, len(made))
+            if len(made) != 1:
+                continue
+            e = made[0]
+            check("%s CDN page (%s): the created script's src is the pinned dashboard.js URL"
+                  % (name, size), want.match(e["src"] or "") is not None, e["src"])
+            check("%s CDN page (%s): its integrity is sha384 of 64 base64 characters"
+                  % (name, size), re.fullmatch(r"sha384-[A-Za-z0-9+/]{64}", e["integrity"] or "")
+                  is not None, e["integrity"])
+            check("%s CDN page (%s): its crossOrigin is anonymous" % (name, size),
+                  e["crossOrigin"] == "anonymous", e["crossOrigin"])
+
+
+def test_cdn_script_error_shows_cdn_banner():
+    """Contract 31, error path: when the script the guard created fails, its error event draws one
+    CDN banner that names cdn.jsdelivr.net and hides .wrap. The banner is still the one banner at
+    the 8 s mark."""
+    steps = [["advance", 0], ["snap", "load"], ["fire", "error"], ["advance", 0], ["snap", "error"],
+             ["advance", 8000], ["snap", "8 s"]]
+    for name, root, stem, full, empty in _shipped_cases():
+        for size, log in (("empty", empty), ("full", full)):
+            r, html = _publish_page(root, stem, log, flags=("--cdn",))
+            if r.returncode != 0 or not html:
+                check("%s CDN page, script error (%s): publish with --cdn runs" % (name, size),
+                      False, (r.stderr or r.stdout)[-200:])
+                continue
+            rc, snaps, err = _page_run(html, steps)
+            if rc != 0 or not snaps:
+                check("%s CDN page, script error (%s): the page's scripts run in the harness"
+                      % (name, size), False, err[-200:])
+                continue
+            made = _snap(snaps, "load")["created"]
+            check("%s CDN page, script error (%s): the guard creates the script whose error it handles"
+                  % (name, size), len(made) == 1, len(made))
+            if len(made) != 1:
+                continue
+            err_snap = _snap(snaps, "error")
+            check("%s CDN page, script error (%s): one banner names cdn.jsdelivr.net"
+                  % (name, size), len(err_snap["banners"]) == 1
+                  and "cdn.jsdelivr.net" in _first_text(err_snap["banners"]),
+                  [b["text"][:90] for b in err_snap["banners"]])
+            check("%s CDN page, script error (%s): the banner hides the page body (.wrap)"
+                  % (name, size), bool(err_snap["banners"]) and err_snap["wrapHidden"],
+                  err_snap["wrapHidden"])
+            check("%s CDN page, script error (%s): still one banner at 8 s" % (name, size),
+                  len(_snap(snaps, "8 s")["banners"]) == 1, len(_snap(snaps, "8 s")["banners"]))
+
+
+def test_cdn_script_unreported_shows_cdn_banner():
+    """Contract 31, wait path: a created script that never reports, with window.__dashOK still
+    unset, draws the CDN banner at the guard's 8 s CDN wait and not before, and hides .wrap.
+    The timeout itself also holds on the old page; the red here is the missing script."""
+    steps = [["advance", 0], ["snap", "load"], ["advance", 7999], ["snap", "7.999 s"],
+             ["advance", 1], ["snap", "8 s"]]
+    for name, root, stem, full, empty in _shipped_cases():
+        for size, log in (("empty", empty), ("full", full)):
+            r, html = _publish_page(root, stem, log, flags=("--cdn",))
+            if r.returncode != 0 or not html:
+                check("%s CDN page, no report (%s): publish with --cdn runs" % (name, size),
+                      False, (r.stderr or r.stdout)[-200:])
+                continue
+            rc, snaps, err = _page_run(html, steps)
+            if rc != 0 or not snaps:
+                check("%s CDN page, no report (%s): the page's scripts run in the harness"
+                      % (name, size), False, err[-200:])
+                continue
+            made = _snap(snaps, "load")["created"]
+            check("%s CDN page, no report (%s): the guard creates the script it waits on"
+                  % (name, size), len(made) == 1, len(made))
+            if len(made) != 1:
+                continue
+            check("%s CDN page, no report (%s): no banner before the 8 s wait ends" % (name, size),
+                  not _snap(snaps, "7.999 s")["banners"],
+                  [b["text"][:60] for b in _snap(snaps, "7.999 s")["banners"]])
+            at = _snap(snaps, "8 s")
+            check("%s CDN page, no report (%s): at 8 s one banner names cdn.jsdelivr.net and hides .wrap"
+                  % (name, size), len(at["banners"]) == 1 and "cdn.jsdelivr.net" in _first_text(at["banners"])
+                  and at["wrapHidden"], [b["text"][:90] for b in at["banners"]])
+
+
+def test_default_publish_creates_no_script():
+    """Contract 32, control: the default publish (no flag) has no code that creates a script, so
+    it names no pinned dashboard.js URL in a script either. Green on the old code; it holds the
+    default page unchanged. The default page is not run here: its inlined dashboard code would run
+    against the stub document."""
+    for name, root, stem, full, empty in _shipped_cases():
+        for size, log in (("empty", empty), ("full", full)):
+            r, html = _publish_page(root, stem, log, flags=())
+            if r.returncode != 0 or not html:
+                check("%s default publish (%s): publish runs with no flag" % (name, size), False,
+                      (r.stderr or r.stdout)[-200:])
+                continue
+            made = re.findall(r"createElement\(\s*[\"']script[\"']\s*\)", html)
+            check("%s default publish (%s): no code in the page creates a script" % (name, size),
+                  not made, len(made))
+            check("%s default publish (%s): the page names no dashboard.js CDN URL" % (name, size),
+                  re.search(r"https://cdn\.jsdelivr\.net/gh/\S*dashboard\.js", html) is None)
+
+
+def test_cdn_page_inline_scripts_run():
+    """Control for the harness: the --cdn page's inline scripts, the guard and the data block, run
+    with no error at each size, and the page's data-dash tags are the link alone. Green on the old
+    code. It shows the runner reads a --cdn page before any new claim rests on it."""
+    for name, root, stem, full, empty in _shipped_cases():
+        for size, log in (("empty", empty), ("full", full)):
+            r, html = _publish_page(root, stem, log, flags=("--cdn",))
+            if r.returncode != 0 or not html:
+                check("%s CDN page control (%s): publish with --cdn runs" % (name, size), False,
+                      (r.stderr or r.stdout)[-200:])
+                continue
+            rc, snaps, err = _page_run(html, [["advance", 0], ["snap", "load"]])
+            check("%s CDN page control (%s): every inline script runs in the harness with no error"
+                  % (name, size), rc == 0 and len(snaps) == 1, err[-200:])
 
 
 def test_published_page_has_no_comments():
@@ -3270,7 +3541,15 @@ def main():
     test_temp_run_folder_sweep()
     test_shell_needs_dashboard_js()
     test_default_publish_inlines_shell()
+    test_default_publish_creates_no_script()
     test_pinned_shell_publishes_cdn_tags()
+    if shutil.which("node"):
+        test_cdn_page_inline_scripts_run()
+        test_cdn_script_created_by_code()
+        test_cdn_script_error_shows_cdn_banner()
+        test_cdn_script_unreported_shows_cdn_banner()
+    else:
+        print("  SKIP  node not on PATH - the CDN script cases (30-32) not run")
     print()
     if failures:
         print("FAILED: " + "; ".join(failures))

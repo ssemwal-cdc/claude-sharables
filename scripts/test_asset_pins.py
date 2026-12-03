@@ -40,6 +40,12 @@ Contract the builder implements:
   pinned path to a missing file is refused with the existing "does not exist" (at pin).
 - Any @import in an assets .css file is refused with "@import". So is a minified @import"x.css" (no
   space) in a shell <style>.
+- A shell's script body may create the dashboard.js script by code (document.createElement("script"),
+  then s.src, s.integrity and s.crossOrigin set in that body). The pinned URL in that body is checked as
+  above, and its integrity must be the sha384 of the blob at the pin: a wrong one is refused with
+  "sha384". Its crossOrigin must be "anonymous": a missing one is refused with "crossorigin". The
+  control, the blob's sha384 with crossOrigin, passes. This is the only integrity check the
+  loader path has, since no tag is written for it.
 - validate.py runs the pin check: a bad pin makes it exit 1 and name the cause.
 """
 import base64
@@ -494,6 +500,35 @@ def c_js_string_url(run):
     return _pinned(run, "js-string-url", lines)
 
 
+def _loader(url, sri, co=True):
+    """The guard's loader for dashboard.js, written as code: it makes the script element, sets its
+    src and integrity (and crossOrigin, unless co is False), and attaches it to the head."""
+    return ('<script>var s = document.createElement("script"); s.src = "%s"; s.integrity = "%s"; %s'
+            'document.head.appendChild(s);</script>'
+            % (url, sri, 's.crossOrigin = "anonymous"; ' if co else ""))
+
+
+def c_loader_wrong_hash(run):
+    """A loader that names the pinned dashboard.js with an integrity that is not the sha384 of its
+    blob. The page would run bytes nobody checked, so the check refuses it."""
+    return _pinned(run, "loader-wrong-hash",
+                   lambda r, s: [_loader(_url(s, _asset("p", JS)), "sha384-" + "A" * 64)])
+
+
+def c_loader_no_crossorigin(run):
+    """A loader with the blob's sha384 and no crossOrigin: the integrity is not enforced across
+    origins, so the check refuses it."""
+    return _pinned(run, "loader-no-crossorigin",
+                   lambda r, s: [_loader(_url(s, _asset("p", JS)), _sri(_blob(r, s, _asset("p", JS))),
+                                         co=False)])
+
+
+def c_loader_good(run):
+    """Control: the loader with the blob's own sha384 and crossOrigin anonymous passes."""
+    return _pinned(run, "loader-good",
+                   lambda r, s: [_loader(_url(s, _asset("p", JS)), _sri(_blob(r, s, _asset("p", JS))))])
+
+
 def c_pct20(run):
     """A pin whose path holds %20: the file is named with a space, so the URL must decode to resolve."""
     repo, _base_sha = _base(run, "pct20")
@@ -639,6 +674,12 @@ CASES = [
         "css-jsdelivr", _asset("p", CSS),
         '@import url("https://cdn.jsdelivr.net/npm/normalize.css@8.0.1/normalize.css");\n'),
      ("refuse", "from a CDN")),
+    ("a shell loader that creates dashboard.js with a wrong sha384 integrity is refused",
+     c_loader_wrong_hash, ("refuse", "sha384")),
+    ("a shell loader that creates dashboard.js with no crossOrigin is refused",
+     c_loader_no_crossorigin, ("refuse", "crossorigin")),
+    ("control: a shell loader with the blob's sha384 and crossOrigin anonymous passes",
+     c_loader_good, ("pass",)),
     ("asset path with %20 resolves to the file with a space in its name", c_pct20, ("pass",)),
     ("control: template with no CDN tags passes (today's state)", c_no_tags, ("pass",)),
     ("control: full-size template, two plugins, script and link pins, passes", c_full_size, ("pass",)),
@@ -883,7 +924,7 @@ def main():
     if failed:
         print("FAILED (%d):" % len(failed))
         for line in failed:
-            print("  - " + line)
+            print("FAIL: " + line)  # column 0: red-run's classifier reads only that form as an assert
         sys.exit(1)
     print("OK: %d asset-pin case(s), %d pin and validate case(s) and %d sweep case(s)"
           % (len(CASES), len(PINS), len(SWEEP)))

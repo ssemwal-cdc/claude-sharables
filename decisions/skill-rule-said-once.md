@@ -1,5 +1,5 @@
 ---
-id: pending
+id: D124
 slug: skill-rule-said-once
 kind: decision
 status: settled

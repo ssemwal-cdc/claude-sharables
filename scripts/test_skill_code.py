@@ -120,11 +120,23 @@ Covered:
                            (owner ruling 2026-11-30), with publish's `hist` key. The clock is pinned
                            and the zone is UTC. Grouped Procore skips keep their counts and the
                            Read and Carried lists. A log with no history fields still publishes.
+ 31. Stamp on publish  - a successful publish sets lastPublishedRunTime to lastRunTime on both
+                           dashboards, at an empty and a full queue. An equal stamp is not written
+                           again. An aborted run writes no page and leaves the log unchanged. A log
+                           that refuses the stamp write still publishes, with a stderr note.
+ 32. Demoted last verdict - the last review's verdict goes through the same demotion as this run's,
+                           so a row demoted on every run never reads Changed (Procore). NetSuite's
+                           history-open with no warning publishes as flagged, and a different last
+                           verdict stays as the log has it.
+ 33. First review line  - the footer's first-run line is exactly "First review: labels start with
+                           the next run." on both dashboards.
+ 34. Skip lead line     - Procore's skipped section leads with "Grouped by cause." and no "open a
+                           cause" clause.
 
 Usage:  python3 scripts/test_skill_code.py
-Needs node on PATH for 1-3, 16, 18, 21, 25 and 30; those are skipped with a notice if it is missing.
+Needs node on PATH for 1-3, 16, 18, 21, 25, 30, 33 and 34; those are skipped with a notice if it is missing.
 """
-import ast, atexit, json, os, re, shutil, subprocess, sys, tempfile, time, uuid
+import ast, atexit, json, os, re, shutil, stat, subprocess, sys, tempfile, time, uuid
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NS = os.path.join(REPO, "plugins/netsuite-approval-review/skills/"
@@ -2655,12 +2667,22 @@ def test_guard_fires_in_widget_host():
               old != tpl and _guard_outcome(old, False, "complete")["now"] == 0)
 
 
-def _publish_page(root, stem, log, flags=("--inline",), tpl_edit=None):
+def _make_writable(d):
+    """Lift a read-only file in a run folder, so the folder can be removed (Windows keeps one)."""
+    for dp, _dn, fns in os.walk(d):
+        for fn in fns:
+            os.chmod(os.path.join(dp, fn), stat.S_IREAD | stat.S_IWRITE)
+
+
+def _publish_page(root, stem, log, flags=("--inline",), tpl_edit=None, prep=None, peek=None):
     """Publish a log with the shell's assets beside it, with `flags` on the command line. The
     default, --inline, gives the page the banner and guard claims are about: both assets inline.
     flags=() publishes the shell as shipped. `tpl_edit`, when given, rewrites the copy's template
     text before the run. The run's working directory is the copy's own folder,
     so a flag the publish does not know cannot write a file into the repo.
+    `prep(d)` runs once the log is in the copy and before the publish; `peek(d)` runs after it and
+    before the copy is removed. A caller that needs the folder (a read-only log, the log's bytes
+    after the run) passes one and closes over its own result dict.
     Returns the CompletedProcess and the built html, and removes its folder."""
     d = tempfile.mkdtemp(dir=_run_folder())
     try:
@@ -2673,13 +2695,18 @@ def _publish_page(root, stem, log, flags=("--inline",), tpl_edit=None):
                 f.write(edited)
         with open(os.path.join(d, stem), "w", encoding="utf-8") as f:
             json.dump(log, f)
+        if prep is not None:
+            prep(d)
         out = os.path.join(d, "index.html")
         r = subprocess.run([sys.executable, "-B", os.path.join(d, "publish_dashboard.py")]
                            + list(flags) + [out],
                            capture_output=True, text=True, timeout=60, cwd=d)
         html = open(out, encoding="utf-8").read() if os.path.exists(out) else ""
+        if peek is not None:
+            peek(d)
         return r, html
     finally:
+        _make_writable(d)
         shutil.rmtree(d, ignore_errors=True)
 
 
@@ -3321,22 +3348,23 @@ def _hist_item(plugin, rid, doc, verdict, **kw):
     return b
 
 
-def _hist_log(plugin, items, prior=True):
-    """The log one run writes. `prior` False is a first run: _HIST_PRIOR_KEY is then absent."""
+def _hist_log(plugin, items, prior=True, config=None):
+    """The log one run writes. `prior` False is a first run: _HIST_PRIOR_KEY is then absent.
+    `config`, when given, replaces the default config (Procore: a custom-tool map that leaves a subtype out)."""
     if plugin == "procore":
         log = {"lastCompletedRun": _HIST_NOW, "lastRunTime": _HIST_NOW + " 09:00", "suppressed": 0,
-               "config": {"company": "0", "icrToolId": "0"}, "items": items}
+               "config": config or {"company": "0", "icrToolId": "0"}, "items": items}
     else:
         log = {"lastCompletedRun": _HIST_NOW, "lastRunTime": _HIST_NOW + " 09:00",
-               "config": {"account": "1"}, "items": items}
+               "config": config or {"account": "1"}, "items": items}
     if prior:
         log[_HIST_PRIOR_KEY] = _HIST_PRIOR + " 09:00"
     return log
 
 
-def _hist_publish(plugin, items, prior=True):
+def _hist_publish(plugin, items, prior=True, config=None, prep=None, peek=None):
     root, stem = (PC, _HIST_PC_STEM) if plugin == "procore" else (NS, _HIST_NS_STEM)
-    return _publish_page(root, stem, _hist_log(plugin, items, prior))
+    return _publish_page(root, stem, _hist_log(plugin, items, prior, config), prep=prep, peek=peek)
 
 
 def _hist_blob(html):
@@ -3816,6 +3844,251 @@ def test_history_adds_no_control():
           'DEFV={sort:"newest"' in pc and 'DEFV={sort:"newest"' in ns, "")
 
 
+# ------------------------------------ 31. the stamp that marks a publish (item-history-labels)
+_STAMP_PLUGINS = (("procore", PC, _HIST_PC_STEM), ("netsuite", NS, _HIST_NS_STEM))
+
+
+def _stamp_log(plugin, size):
+    """The log a stamp case publishes: the shipped empty log, or the full-size 62-item one."""
+    if size == "empty":
+        return json.loads(json.dumps(_EMPTY_PROCORE if plugin == "procore" else _EMPTY_NETSUITE))
+    return _big_procore_log() if plugin == "procore" else _big_netsuite_log()
+
+
+def _log_bytes(d, stem):
+    with open(os.path.join(d, stem), "rb") as f:
+        return f.read()
+
+
+def test_stamp_on_publish():
+    """A successful publish sets lastPublishedRunTime to lastRunTime, on both dashboards, at an empty
+    and a full-size queue. The next run reads the stamp to learn whether the baseline it finds was
+    shown. Red on the pre-fix head, which wrote no stamp."""
+    for plugin, root, stem in _STAMP_PLUGINS:
+        for size in ("empty", "full"):
+            label = "stamp %s %s" % (plugin, size)
+            log = _stamp_log(plugin, size)
+            seen = {}
+
+            def peek(d, seen=seen, stem=stem):
+                seen["after"] = json.loads(_log_bytes(d, stem))
+            r, _html = _publish_page(root, stem, log, peek=peek)
+            check("%s: publish runs" % label, r.returncode == 0, (r.stderr or r.stdout)[-200:])
+            if r.returncode != 0:
+                continue
+            check("%s: lastPublishedRunTime is lastRunTime" % label,
+                  seen["after"].get("lastPublishedRunTime") == log["lastRunTime"],
+                  seen["after"].get("lastPublishedRunTime"))
+
+
+def test_stamp_not_rewritten_when_equal():
+    """A log whose stamp already equals lastRunTime is not written again: the bytes on disk after the
+    run are the bytes it started with. Control on the pre-fix head, which never wrote a stamp. The
+    mutant that writes anyway, with the equal test removed, reds it."""
+    for plugin, root, stem in _STAMP_PLUGINS:
+        label = "stamp equal %s" % plugin
+        log = _stamp_log(plugin, "empty")
+        log["lastPublishedRunTime"] = log["lastRunTime"]
+        seen = {}
+
+        def prep(d, seen=seen, stem=stem):
+            seen["before"] = _log_bytes(d, stem)
+
+        def peek(d, seen=seen, stem=stem):
+            seen["after"] = _log_bytes(d, stem)
+        r, html = _publish_page(root, stem, log, prep=prep, peek=peek)
+        check("%s: publish runs" % label, r.returncode == 0 and html != "", (r.stderr or r.stdout)[-200:])
+        if r.returncode != 0 or html == "":
+            continue
+        check("%s: the log bytes are unchanged" % label, seen["before"] == seen["after"],
+              "%d bytes before, %d after" % (len(seen["before"]), len(seen["after"])))
+
+
+def test_stamp_abort_writes_nothing():
+    """A run that aborts before its page is written leaves no stamp: it stops on the unknown verdict,
+    writes no page, and the log's bytes are unchanged. A stamp taken early would make the next run
+    read a baseline as shown when it never was. Control on the pre-fix head. The mutant that stamps
+    at the top of main reds the byte check."""
+    for plugin, root, stem in _STAMP_PLUGINS:
+        label = "stamp abort %s" % plugin
+        log = _stamp_log(plugin, "empty")
+        log["items"] = {"7999": _hist_item(plugin, "7999", "#BAD-VERDICT", "bogus")}
+        seen = {}
+
+        def prep(d, seen=seen, stem=stem):
+            seen["before"] = _log_bytes(d, stem)
+
+        def peek(d, seen=seen, stem=stem):
+            seen["after"] = _log_bytes(d, stem)
+        r, html = _publish_page(root, stem, log, prep=prep, peek=peek)
+        check("%s: the run stops on the unknown verdict" % label,
+              r.returncode != 0 and "ABORT: unknown verdict" in (r.stderr or ""),
+              (r.stderr or r.stdout)[-200:])
+        check("%s: no page is written" % label, html == "", "%d characters written" % len(html))
+        check("%s: the log bytes are unchanged" % label, seen["before"] == seen["after"],
+              "%d bytes before, %d after" % (len(seen["before"]), len(seen["after"])))
+
+
+def test_stamp_write_refused():
+    """A log that refuses the stamp write still publishes: exit 0, a page on disk, and a stderr note
+    that the publish was not recorded. Scope first: the log must refuse the write, or the case proves
+    nothing. A root account, or a filesystem that ignores the read-only flag, lets the write through."""
+    for plugin, root, stem in _STAMP_PLUGINS:
+        label = "stamp refused %s" % plugin
+        seen = {}
+
+        def prep(d, seen=seen, stem=stem):
+            p = os.path.join(d, stem)
+            os.chmod(p, stat.S_IREAD)
+            try:
+                with open(p, "a", encoding="utf-8"):
+                    pass
+                seen["refused"] = False
+            except OSError:
+                seen["refused"] = True
+        r, html = _publish_page(root, stem, _stamp_log(plugin, "full"), prep=prep)
+        check("%s: the log refuses a write" % label, seen.get("refused") is True, seen)
+        if seen.get("refused") is not True:
+            continue
+        check("%s: publish still exits 0" % label, r.returncode == 0, (r.stderr or r.stdout)[-200:])
+        check("%s: the page is written" % label, html != "", "no index.html")
+        check("%s: stderr notes that the publish was not recorded" % label,
+              "note: publish not recorded in the log" in (r.stderr or ""), (r.stderr or "")[-200:])
+
+
+# ------------------------------- 32. the last verdict goes through the same demotion (item-history-labels)
+# A custom-tool map that leaves the "Other" subtype out, so an icr row with that subtype is unmapped.
+_HIST_UNMAPPED_CFG = {"company": "0", "customTools": {"Mapped": {"toolId": "9", "costFields": {}}}}
+# (case, raw verdict, item fields, verdict published, (hist k, hist was) the row must read).
+_DEMOTE_CASES = (
+    ("unmapped subtype, clear both runs", "clear",
+     {"kind": "icr", "subtype": "Other", "prevVerdict": "clear"}, "skipped", ("same", None)),
+    ("cco with no wfId, flagged both runs", "flagged",
+     {"kind": "cco", "prevVerdict": "flagged"}, "ungated", ("same", None)),
+    ("com with no wfType, flagged both runs", "flagged",
+     {"kind": "com", "prevVerdict": "flagged"}, "ungated", ("same", None)),
+    ("vendor-tied on a com row, both runs", "vendor-tied",
+     {"kind": "com", "wfType": "PurchaseOrderContract", "prevVerdict": "vendor-tied"},
+     "skipped", ("same", None)),
+    ("raw clear to raw tied, both demoted", "tied",
+     {"kind": "icr", "subtype": "Other", "prevVerdict": "clear", "changed": ["verdict"]},
+     "skipped", ("same", None)),
+    ("control: unmapped, prev flagged, raw clear", "clear",
+     {"kind": "icr", "subtype": "Other", "prevVerdict": "flagged"}, "skipped", ("chg", "was Flagged")),
+)
+
+
+def test_history_demoted_prev():
+    """The last review's verdict goes through the same demotion as this run's, so a row demoted on
+    every run never reads Changed. Each case is one row. Its published verdict is checked first, then
+    its hist. The control keeps a real change visible: an unmapped row whose last review was flagged
+    still reads Changed, was Flagged. Red on the pre-fix head, which compared the raw last verdict."""
+    items, want = {}, {}
+    for n, (name, raw, fields, pub, exp) in enumerate(_DEMOTE_CASES):
+        rid, doc = str(7700 + n), "#DEM-%d" % n
+        kw = dict(fields)
+        kw.setdefault("lastSeenPending", _HIST_PRIOR)  # held at the prior review, so not New
+        items[rid] = _hist_item("procore", rid, doc, raw, **kw)
+        want[doc] = (name, pub, exp)
+    r, html = _hist_publish("procore", items, config=_HIST_UNMAPPED_CFG)
+    check("demoted prev: publish runs", r.returncode == 0, (r.stderr or r.stdout)[-200:])
+    if r.returncode != 0:
+        return
+    by = {i["doc"]: i for i in _hist_blob(html).get("items", [])}
+    for doc, (name, pub, exp) in want.items():
+        it = by.get(doc)
+        check("demoted prev %s: the row publishes as %s" % (name, pub),
+              it is not None and it.get("verdict") == pub, (it or {}).get("verdict"))
+        if it is None or it.get("verdict") != pub:
+            continue
+        h = it.get("hist") or {}
+        check("demoted prev %s: hist reads %s" % (name, " ".join(x for x in exp if x)),
+              (h.get("k"), h.get("was")) == exp, (h.get("k"), h.get("was")))
+
+
+# NetSuite: (case, raw verdict, item fields, verdict published, (hist k, hist was) or None for a verdict-only case).
+_NS_HOPEN_CASES = (
+    ("history-open with no poWarning publishes as flagged", "history-open",
+     {"poWarning": ""}, "flagged", None),
+    ("prev history-open, no warning, reads same", "history-open",
+     {"poWarning": "", "prevVerdict": "history-open"}, "flagged", ("same", None)),
+    ("prev clear, no warning, stays chg was Clear", "history-open",
+     {"poWarning": "", "prevVerdict": "clear"}, "flagged", ("chg", "was Clear")),
+    ("prev history-open, raw clear keeps was History open", "clear",
+     {"prevVerdict": "history-open"}, "clear", ("chg", "was History open")),
+)
+
+
+def test_history_netsuite_history_open():
+    """NetSuite's history-open with no ask-AP warning publishes as flagged. Its last review is read by
+    the rule: a history-open last review that this run demoted reads same, a clear one reads Changed,
+    was Clear, and a different last verdict stays as the log has it, was History open. Red on the
+    pre-fix head, where a demoted last review read Changed, was History open."""
+    items, want = {}, {}
+    for n, (name, raw, fields, pub, exp) in enumerate(_NS_HOPEN_CASES):
+        rid, doc = str(7750 + n), "#NSH-%d" % n
+        kw = dict(fields)
+        kw.setdefault("lastSeenPending", _HIST_PRIOR)  # held at the prior review, so not New
+        items[rid] = _hist_item("netsuite", rid, doc, raw, **kw)
+        want[doc] = (name, pub, exp)
+    r, html = _hist_publish("netsuite", items)
+    check("history-open: publish runs", r.returncode == 0, (r.stderr or r.stdout)[-200:])
+    if r.returncode != 0:
+        return
+    by = {i["doc"]: i for i in _hist_blob(html).get("items", [])}
+    for doc, (name, pub, exp) in want.items():
+        it = by.get(doc)
+        check("history-open %s: the row publishes as %s" % (name, pub),
+              it is not None and it.get("verdict") == pub, (it or {}).get("verdict"))
+        if it is None or it.get("verdict") != pub or exp is None:
+            continue
+        h = it.get("hist") or {}
+        check("history-open %s: hist reads %s" % (name, " ".join(x for x in exp if x)),
+              (h.get("k"), h.get("was")) == exp, (h.get("k"), h.get("was")))
+
+
+# ------------------------------------------ 33-34. the wording of two dashboard lines (item-history-labels)
+def test_first_review_line():
+    """The footer's first-run line says exactly "First review: labels start with the next run." on
+    both dashboards. Scope first: the footer must render and say Reviewed."""
+    line = "First review: labels start with the next run."
+    for plugin in ("procore", "netsuite"):
+        for state, items in (("rows", _hist_rules_items(plugin)), ("empty queue", {})):
+            label = "first review line %s %s" % (plugin, state)
+            r, html = _hist_publish(plugin, items, prior=False)
+            check("%s: publish runs" % label, r.returncode == 0, (r.stderr or r.stdout)[-200:])
+            if r.returncode != 0:
+                continue
+            secs = _hist_render(html)
+            if secs is None:
+                continue
+            foot = _hist_text(secs.get("freshtext", ""))
+            check("%s: the footer renders" % label, "Reviewed" in foot, foot[:200])
+            if "Reviewed" not in foot:
+                continue
+            check("%s: the footer says the first-run line exactly" % label, line in foot, foot[:200])
+
+
+def test_skip_lead_line():
+    """Procore's skipped section leads with a line that ends "Grouped by cause." and no longer tells the
+    reader to open a cause. Scope first: the section must hold its heading."""
+    r, html = _hist_publish("procore", {"7650": _hist_item("procore", "7650", "#LEAD-SK", "skipped",
+                                                           skipCause="cost-blank")})
+    check("skip lead: publish runs", r.returncode == 0, (r.stderr or r.stdout)[-200:])
+    if r.returncode != 0:
+        return
+    secs = _hist_render(html)
+    if secs is None:
+        return
+    sk = secs.get("skipwrap", "")
+    check("skip lead: the section has its heading", "Not ready for review" in _hist_text(sk),
+          _hist_text(sk)[:120])
+    m = re.search(r'<p class="seclead">(.*?)</p>', sk, re.S)
+    lead = _hist_text(m.group(1)) if m else ""
+    check("skip lead: the lead ends 'Grouped by cause.' with no 'open a cause' clause",
+          lead.endswith("Grouped by cause.") and "open a cause" not in lead, lead[-120:])
+
+
 def main():
     print("Skill code checks\n")
     if shutil.which("node"):
@@ -3880,7 +4153,15 @@ def main():
     test_default_publish_inlines_shell()
     test_pinned_shell_publishes_cdn_tags()
     test_history_published_keys()
+    test_stamp_on_publish()
+    test_stamp_not_rewritten_when_equal()
+    test_stamp_abort_writes_nothing()
+    test_stamp_write_refused()
+    test_history_demoted_prev()
+    test_history_netsuite_history_open()
     if shutil.which("node"):
+        test_first_review_line()
+        test_skip_lead_line()
         test_history_labels()
         test_history_first_run()
         test_history_old_log_control()

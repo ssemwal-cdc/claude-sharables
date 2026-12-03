@@ -80,6 +80,7 @@ NODE_PATH=$(npm root -g) node scripts/measure_float.js   # the `shots` CI job ru
 - Write any rule about what a run may claim into the `SKILL.md`. `D71`, run rules live in prompts.
 - Check the install, then the workspace template, then the render date. `D47`, diagnose stale copies in order.
 - Never delete the workspace folder or its asset copies. `D52`, never delete the workspace folder.
+- A plugin cull removes data fields, code, skill text, checks or files. It gets a Plan agent's plan and a refuter's read first. The report names the tests needed, or says none are. D‹culls-run-plan-refute›, plan and refute every cull.
 ### House conventions
 - Give a skill frontmatter a name and a description only. Never drop a trigger phrase, and keep within the installer limits, 1024 chars skill / 500 plugin. D110, frontmatter is name and description.
 - Ship a template and a publish script, copy them into the workspace, render through the widget. `D80`, publish through the widget.

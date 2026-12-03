@@ -211,7 +211,7 @@ def run_node(script):
     with open(p, "w", encoding="utf-8") as f:
         f.write(script)
     try:
-        r = subprocess.run(["node", p], capture_output=True, text=True, timeout=60)
+        r = subprocess.run(["node", p], capture_output=True, encoding="utf-8", timeout=60)
         return r.returncode, r.stdout.strip(), r.stderr.strip()
     finally:
         os.unlink(p)

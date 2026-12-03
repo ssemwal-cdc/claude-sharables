@@ -111,22 +111,26 @@ jobs:
   # in a real Chromium and gates on it, so a horizontal overflow fails CI instead of
   # waiting for someone to run scripts/measure_float.js --shots by hand.
   shots:
+    needs: scope
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       # Full history, so validate.py's asset-pin check can read a pinned sha and prove it an
       # ancestor of HEAD. A shallow clone would report that check as unknown.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: ${{ needs.scope.outputs.shots == 'true' || github.event_name != 'pull_request' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
 
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - if: ${{ needs.scope.outputs.shots == 'true' || github.event_name != 'pull_request' }}
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
 
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - if: ${{ needs.scope.outputs.shots == 'true' || github.event_name != 'pull_request' }}
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.x'
 
@@ -141,6 +145,7 @@ jobs:
       # be enough for Chromium; the pull request run is the proof. The verdict is the
       # install's own exit code.
       - name: Install Playwright 1.65.0 and its Chromium
+        if: ${{ needs.scope.outputs.shots == 'true' || github.event_name != 'pull_request' }}
         timeout-minutes: 6
         # The repo ships no package.json, so the exact version is the pin, not a lockfile.
         run: | # zizmor: ignore[adhoc-packages]
@@ -154,15 +159,17 @@ jobs:
           exit 1
 
       - name: Capture every screen at 390px, 1200px and 1600px, light and dark
+        if: ${{ needs.scope.outputs.shots == 'true' || github.event_name != 'pull_request' }}
         run: NODE_PATH=$(npm root -g) node scripts/measure_float.js --shots .claude/shots
 
       # check_device_shots() in scripts/check_records.py fails the build on any
       # capture with a horizontal overflow, or on fewer than 18 captures.
       - name: Validate, including the captured shots
+        if: ${{ needs.scope.outputs.shots == 'true' || github.event_name != 'pull_request' }}
         run: python3 scripts/validate.py
 
       - name: Upload the captures for a maintainer to look at
-        if: always()
+        if: ${{ always() && (needs.scope.outputs.shots == 'true' || github.event_name != 'pull_request') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: device-shots
@@ -194,7 +201,7 @@ jobs:
   # skips it with the rest. always() keeps it running when a needed job fails; without it
   # GitHub would skip this job and a skipped check reads as green.
   all-jobs-passed:
-    needs: [validate, shots, records]
+    needs: [scope, validate, shots, records]
     if: ${{ always() && !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
@@ -202,3 +209,6 @@ jobs:
       - uses: swlshiv/claude-settings/actions/all-jobs-passed@5ea1b325c74d4cc45eb4dd8eaec04024432b8f05 # main 2026-12-03
         with:
           needs: ${{ toJSON(needs) }}
+          # The shots steps skip inside a running job, so the job passes. This line also lets the
+          # rollup pass shots if it is ever skipped whole while the scope flag is false.
+          scope-skips: '{"shots": ["shots"]}'

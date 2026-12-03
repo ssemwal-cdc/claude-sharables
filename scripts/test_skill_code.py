@@ -2295,22 +2295,21 @@ def test_netsuite_blank_id_no_link():
 
 
 def test_stripped_js_parses():
-    """Publishing strips comments and `//` lines from the page. A `//` line inside a
-    multi-line string, or `<!--` inside a JS string, would break the script silently.
-    Parse every inline <script> of the published page with `node --check`.
+    """Publishing strips comments from the inlined script. Parse every inline <script> of the
+    published page with `node --check`. The mutated copy adds an unclosed JS string, which the
+    build copies whole, so its page must fail to parse.
     (NetSuite strips only once PR #42 lands; until then its half passes trivially.)"""
-    def poison(t):
-        # Mutation of the script that gets inlined: a `<!--` in one JS string near the top and a
-        # `-->` in another near the end. The strip regex eats everything between them, so the
-        # inlined script no longer parses.
-        return "var __m1='<!--';\n" + t + 'var __m2="-->";\n'
+    def unclosed(t):
+        # Mutation of the script that gets inlined: a JS string that never closes on its line. The
+        # build copies a string to its line end, so the inlined script no longer parses.
+        return t + "var __m1 = 'never closes;\n"
 
     for name, root, log, stem, target, mutate in (
             ("procore", PC, _big_procore_log(), "_procore_review_log.json", None, None),
             ("procore (mutated copy, must be red)", PC, _big_procore_log(),
-             "_procore_review_log.json", "dashboard.js", poison),
+             "_procore_review_log.json", "dashboard.js", unclosed),
             ("netsuite", NS, _big_netsuite_log(), "_netsuite_review_log.json", None, None)):
-        d = tempfile.mkdtemp()
+        d = tempfile.mkdtemp(dir=_run_folder())
         try:
             _copy_assets(root, d)
             if mutate:
@@ -2334,8 +2333,10 @@ def test_stripped_js_parses():
                 if c.returncode != 0:
                     bad.append(c.stderr.strip()[:200])
             if mutate:
-                check("%s (--inline page): the guard goes red on a strip-breaking template" % name,
-                      bool(bad), "mutated page still parsed")
+                check("%s: the mutant reached the --inline page" % name,
+                      "var __m1 = 'never closes;" in html, "mutant line missing from the page")
+                check("%s (--inline page): the guard goes red on an inline script that does not parse"
+                      % name, bool(bad), "mutated page still parsed")
                 continue
             check("%s: every inline script of the --inline page parses" % name,
                   bool(scripts) and not bad, bad[:1] or "no inline script found")
@@ -3188,10 +3189,11 @@ def test_shell_needs_dashboard_js():
         shutil.rmtree(root, ignore_errors=True)
 
 
-def _load_publish(root, tag):
+def _build_module():
+    """scripts/build_page.py loaded as a module. Its strip functions and ASSET_TAG are the ones the
+    build embeds in every shipped page, so a case that reads them reads what ships."""
     import importlib.util
-    spec = importlib.util.spec_from_file_location("pd_" + tag,
-                                                  os.path.join(root, "assets/publish_dashboard.py"))
+    spec = importlib.util.spec_from_file_location("build_page_under_test", BUILD)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -3204,12 +3206,12 @@ _EMPTY_NETSUITE = {"lastCompletedRun": "2026-11-11", "lastRunTime": "2026-11-11 
                    "config": {"me": "0", "tool": "0", "account": "0"}, "items": {}}
 
 
-def _asset_lines(root, pub):
-    """Every stylesheet and script line at least 60 characters long, as publish would inline it:
-    comments stripped by the module's own strip_comments, so the test reads what it ships."""
+def _asset_lines(root, bp):
+    """Every stylesheet and script line at least 60 characters long, as the build inlines it: each
+    asset stripped by its own language's strip in build_page, so the test reads what ships."""
     lines = []
-    for f in ("dashboard.css", "dashboard.js"):
-        body = pub.strip_comments(_asset(root, f))
+    for f, strip in (("dashboard.css", bp.strip_css), ("dashboard.js", bp.strip_js)):
+        body = strip(_asset(root, f))
         lines += [l for l in body.split("\n") if len(l.strip()) >= 60]
     return lines
 
@@ -3225,10 +3227,10 @@ def _shipped_cases():
             ("netsuite", NS, "_netsuite_review_log.json", _big_netsuite_log(), _EMPTY_NETSUITE))
 
 
-def _pinned_shell_tags(name, root, pub):
+def _pinned_shell_tags(name, root, bp):
     """The scope every shipped-shell case checks first: the shell's two asset tags are pinned, so
     each names a commit and holds no __PIN_ token. Returns the tags, or None when the scope fails."""
-    shell_tags = pub.ASSET_TAG.findall(_asset(root, "dashboard_template.html"))
+    shell_tags = bp.ASSET_TAG.findall(_asset(root, "dashboard_template.html"))
     pinned = len(shell_tags) == 2 and all("__PIN_" not in t for t in shell_tags)
     check("%s pinned shell: the shipped shell's two asset tags carry no __PIN_ token" % name,
           pinned, shell_tags)
@@ -3242,11 +3244,11 @@ def test_default_publish_inlines_shell():
 
     The guard's banner text names the bare host cdn.jsdelivr.net, so the URL check matches the
     scheme and the host together, never the host alone."""
+    bp = _build_module()
     for name, root, stem, full, empty in _shipped_cases():
-        pub = _load_publish(root, "def_" + name)
-        if _pinned_shell_tags(name, root, pub) is None:
+        if _pinned_shell_tags(name, root, bp) is None:
             continue
-        lines = _asset_lines(root, pub)
+        lines = _asset_lines(root, bp)
         check("%s default publish: the assets have code lines to look for" % name, len(lines) > 0)
         for size, log in (("empty", empty), ("full", full)):
             r, html = _publish_page(root, stem, log, flags=())
@@ -3274,12 +3276,12 @@ def test_pinned_shell_publishes_cdn_tags():
     """With --cdn, a pinned shell carries exactly its two pinned CDN tags and no asset bytes, at an
     empty and a full-size queue. The --inline page of the same shell is the control: it carries no
     data-dash tag and holds the code's own lines."""
+    bp = _build_module()
     for name, root, stem, full, empty in _shipped_cases():
-        pub = _load_publish(root, "pin_" + name)
-        shell_tags = _pinned_shell_tags(name, root, pub)
+        shell_tags = _pinned_shell_tags(name, root, bp)
         if shell_tags is None:
             continue
-        lines = _asset_lines(root, pub)
+        lines = _asset_lines(root, bp)
         check("%s pinned shell: the assets have code lines to look for" % name, len(lines) > 0)
         for size, log in (("empty", empty), ("full", full)):
             r, html = _publish_page(root, stem, log, flags=("--cdn",))
@@ -3287,7 +3289,7 @@ def test_pinned_shell_publishes_cdn_tags():
                   r.returncode == 0 and html != "", (r.stderr or r.stdout)[-200:])
             if r.returncode != 0 or not html:
                 continue
-            page_tags = pub.ASSET_TAG.findall(html)
+            page_tags = bp.ASSET_TAG.findall(html)
             check("%s pinned shell (%s): the page carries exactly the shell's two tags"
                   % (name, size), page_tags == shell_tags, page_tags)
             check("%s pinned shell (%s): each tag is a pinned CDN tag with integrity and crossorigin"

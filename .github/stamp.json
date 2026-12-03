@@ -23,6 +23,6 @@
                          "validate:Test the plugin.json tail and README row rules",
                          "validate:Test the record checks",
                          "validate:Test the version-bump check",
-                         "validate:Test the asset-pin check",
+                         "validate:Install openpyxl",
                          "validate:Run the skills' own code tests"] }
 }

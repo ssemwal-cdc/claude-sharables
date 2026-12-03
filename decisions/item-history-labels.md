@@ -1,5 +1,5 @@
 ---
-id: pending
+id: D125
 slug: item-history-labels
 kind: decision
 status: settled

@@ -32,7 +32,8 @@ Contract the builder implements:
     a CSS @import ............ "@import"
 - assets/dashboard.js or dashboard.css holding a URL on cdn.jsdelivr.net, unpkg.com, cdnjs.cloudflare.com
   or esm.sh is refused with "from a CDN".
-- `shared_blocks.py --pin <sha>` fills every placeholder in a tag, keeps exactly one integrity attribute on
+- `shared_blocks.py --pin <sha>` fills every placeholder in a tag and in a shell's loader body (the commit
+  in the dashboard.js URL and its sha384), leaves no __PIN_ text in the shell, keeps exactly one integrity attribute on
   an unquoted tag, and exits non-zero with "No pinned or placeholder tag found" on a page with no tag.
 - A pin path is URL-decoded: %20 is a space in the file name.
 - A shell tag (placeholder or pinned) whose path is not a file in that shell's own assets directory is
@@ -760,6 +761,46 @@ def p_unquoted_integrity(run):
     return None if n == 1 else "%d integrity attributes after --pin, want 1" % n
 
 
+def _pin_loader(run, name):
+    """A shell with one placeholder link tag and one loader body whose dashboard.js URL and integrity
+    are placeholders. Then --pin the base sha. Returns (repo, sha, js, problem); problem is None when
+    --pin exits 0. The link is the control: the tool fills it, so a failure is the loader alone."""
+    repo, sha = _base(run, name)
+    js = _asset("p", JS)
+    _template_on(repo, {"p": [_link_at(_placeholder(sha, _asset("p", CSS)), "__PIN_CSS_SRI__"),
+                              _loader(_placeholder(sha, js), "__PIN_JS_SRI__")]})
+    _expect("__PIN_" in _tpl(repo), "the template has no placeholder to fill")
+    rc, out = _pin(repo, sha)
+    if "Traceback" in out:
+        return repo, sha, js, "--pin crashed: " + out.strip().splitlines()[-1]
+    if rc != 0:
+        return repo, sha, js, "--pin exit %d, want 0" % rc
+    return repo, sha, js, None
+
+
+def p_loader_fills(run):
+    """--pin writes the commit into the loader's dashboard.js URL and the sha384 of that blob into its
+    integrity. The loader creates the script by code, so no tag carries these values."""
+    repo, sha, js, problem = _pin_loader(run, "pin-loader-fills")
+    if problem:
+        return problem
+    tpl = _tpl(repo)
+    if _url(sha, js) not in tpl:
+        return "the loader body's dashboard.js URL is not pinned at %s after --pin" % sha
+    if _sri(_blob(repo, sha, js)) not in tpl:
+        return "the loader body's integrity is not the sha384 of dashboard.js at %s after --pin" % sha
+    return None
+
+
+def p_loader_no_placeholder(run):
+    """After --pin, no __PIN_ text is left anywhere in the shell, the loader body included."""
+    repo, _sha, _js, problem = _pin_loader(run, "pin-loader-clean")
+    if problem:
+        return problem
+    left = sorted(set(re.findall(r"__PIN_[A-Z_]+__", _tpl(repo))))
+    return ("--pin left placeholders in the shell: %s" % ", ".join(left)) if left else None
+
+
 def p_no_tags(run):
     repo, sha = _base(run, "pin-no-tags")
     _template_on(repo, {"p": ["<p>No CDN tags here.</p>"]})
@@ -840,6 +881,8 @@ PINS = [
     ("control: --pin fills the tag placeholders, then --check passes", p_fills_tags),
     ("--pin keeps exactly one integrity attribute on an unquoted integrity", p_unquoted_integrity),
     ("--pin on a page with no pinned tag exits non-zero", p_no_tags),
+    ("--pin writes the commit and sha384 into the shell's loader body", p_loader_fills),
+    ("--pin leaves no __PIN_ text anywhere in a shell with a loader body", p_loader_no_placeholder),
     ("validate.py exits 1 on a short pin and names it", v_short_pin),
     ("control: validate.py does not refuse a correct pin on the same tree", v_good_pin),
 ]

@@ -23,7 +23,7 @@ Check the installed version against `main`. Then check the workspace publish scr
 
 The publish script is one copy, so its `TEMPLATE_VERSION` names the whole build. A uniformly old copy shows an older number than `SKILL.md` states. `SKILL.md` is the fixed point because it ships with the plugin. The version marker in the publish script alone never caught a stale copy. See F199, the version check missed lockstep staleness.
 
-Owner ruling fb-1231-2, 2026-11-30 12:31 CST, replied "approved" to "One-file publish script, with the template inside it, so nothing can drift." This rule follows it.
+Owner ruling fb-1231-2, 2026-11-30 12:31 CST. The owner replied "approved" to "One-file publish script, with the template inside it, so nothing can drift." This rule follows it.
 
 **Evidence.**
 

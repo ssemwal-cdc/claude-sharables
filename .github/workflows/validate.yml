@@ -67,6 +67,45 @@ jobs:
       - name: Run the skills' own code tests
         run: python3 scripts/test_skill_code.py
 
+  # Says whether the changed files could change a screen. Push, schedule and manual runs, and
+  # a diff this job cannot read, all count as a screen change.
+  scope:
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2 # provisional until 5 green runs
+    outputs:
+      shots: ${{ steps.diff.outputs.shots }}
+    steps:
+      # Full history, so the pull request's base commit is there to diff against.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Do the changed files reach a screen
+        id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          # Screen inputs: both assets folders, two docs pages, the capture script, its reader and this file.
+          inputs='^(plugins/[^/]+/skills/[^/]+/assets/|docs/onboarding\.html$|docs/index\.html$|scripts/measure_float\.js$|scripts/check_records\.py$|\.github/workflows/validate\.yml$)'
+          shots=true
+          if [ "$EVENT" = pull_request ]; then
+            if files=$(git diff --name-only "$BASE_SHA" HEAD); then
+              rc=0
+              printf '%s\n' "$files" | grep -Eq "$inputs" || rc=$?
+              if [ "$rc" -eq 1 ]; then
+                shots=false
+              elif [ "$rc" -ne 0 ]; then
+                echo "grep failed with $rc, so every step runs"
+              fi
+            else
+              echo "the diff is unreadable, so every step runs"
+            fi
+          fi
+          echo "shots=$shots"
+          echo "shots=$shots" >> "$GITHUB_OUTPUT"
+
   # D81, device usability check, asks for every screen at three widths, in both
   # themes. That ran by hand only until now. This job runs the same capture command
   # in a real Chromium and gates on it, so a horizontal overflow fails CI instead of

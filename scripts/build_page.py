@@ -17,8 +17,8 @@ nodes are kept byte for byte; the scan reads them as the language does, so a com
 one is no comment. The `/*__REVIEW_DATA__*/` and `/*__END__*/` sentinels stay.
 
 The build refuses, by file and cause, a source it cannot embed as a raw string: a `'''`, a
-trailing backslash, a SHARED: marker in the built page. A refusal exits non-zero and leaves the
-script as it was.
+trailing backslash, a SHARED: marker in the built page, a <script> or <style> that never closes.
+A refusal exits non-zero and leaves the script as it was.
 
 `shared_blocks.py --sync` runs this after the block sync, and `--check` reports a stale section.
 """
@@ -250,7 +250,9 @@ def strip_html(src, keep=()):
             continue
         out.append(m.group(0))
         end = re.compile(r"</%s\s*>" % m.group("n"), re.I).search(src, m.end())
-        j = end.start() if end else len(src)
+        if not end:
+            raise Refusal("a <%s> never closes" % m.group("n").lower())
+        j = end.start()
         body = src[m.end():j]
         out.append((strip_js if m.group("n").lower() == "script" else strip_css)(body, keep))
         i = j

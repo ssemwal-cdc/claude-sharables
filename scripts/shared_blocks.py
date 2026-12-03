@@ -629,24 +629,94 @@ def _tag_url(name, attrs):
 # chat widget (F217) and one added by code does. The loader body makes the element, sets src,
 # integrity and crossOrigin as properties, and attaches it. No tag exists to read, so this body
 # is the only place the integrity check can happen: it is held to the same rules as a tag.
-LOADER = re.compile(r"""createElement\(\s*["']script["']\s*\)""")
+_CREATE = re.compile(r"""createElement\s*\(""")
+_SETATTR = re.compile(r"""setAttribute\s*\(""")
 _ASSIGN = r"""\.%s\s*=(?!=)"""
 _LITERAL = r"""\.%s\s*=\s*(["'])(?P<v>[^"'\n]*)\1"""
 LOADER_SRC, LOADER_SRC_ANY = re.compile(_LITERAL % "src"), re.compile(_ASSIGN % "src")
 LOADER_SRI, LOADER_CO = re.compile(_LITERAL % "integrity"), re.compile(_LITERAL % "crossOrigin")
 
 
+def _blank_js_comments(body):
+    """body with each // and /* */ comment turned to spaces (newlines kept), so every offset
+    still points at the same place. A comment opener inside a '', "" or `` string is text. A regex
+    literal is not parsed: one that holds a quote can hide a later comment, which stays visible."""
+    out, i, n, quote = [], 0, len(body), ""
+    while i < n:
+        c = body[i]
+        if quote:
+            out.append(c)
+            if c == "\\" and i + 1 < n:
+                out.append(body[i + 1])
+                i += 1
+            elif c == quote:
+                quote = ""
+        elif c in "\"'`":
+            quote = c
+            out.append(c)
+        elif body.startswith("//", i) or body.startswith("/*", i):
+            line = body.startswith("//", i)
+            end = body.find("\n" if line else "*/", i + 2)
+            end = n if end < 0 else (end if line else end + 2)
+            out.append("".join(ch if ch == "\n" else " " for ch in body[i:end]))
+            i = end - 1
+        else:
+            out.append(c)
+        i += 1
+    return "".join(out)
+
+
+def _call_args(body, opener):
+    """The first argument text of each call that opener (a regex ending at the open paren) finds in
+    body, comments already blanked."""
+    args = []
+    for m in opener.finditer(body):
+        i, depth, quote = m.end(), 0, ""
+        while i < len(body):
+            c = body[i]
+            if quote:
+                if c == "\\":
+                    i += 1
+                elif c == quote:
+                    quote = ""
+            elif c in "\"'`":
+                quote = c
+            elif c in "([{":
+                depth += 1
+            elif depth == 0 and c in ",)]}":
+                break
+            elif c in ")]}":
+                depth -= 1
+            i += 1
+        args.append(body[m.end():i].strip())
+    return args
+
+
 def _loader_parts(body):
     """None when this inline script body creates no script element. Otherwise (srcs, sris, anon,
     loose): each src and integrity string literal as (value, span in body), the count of crossOrigin
     = "anonymous" assignments, and loose, true when a src is assigned from something other than a
-    string literal. A loose src cannot be checked, so it is refused."""
-    if not LOADER.search(body):
+    string literal, or an element is made by a createElement form that could name a script but is
+    not the literal "script" (a template string, a variable, an expression, another case), or
+    src, integrity or crossorigin is set with setAttribute. A loose body cannot be checked, so it
+    is refused. Comments are ignored."""
+    body = _blank_js_comments(body)
+    loader = bad = False
+    for arg in _call_args(body, _CREATE):
+        lit = re.fullmatch(r"""(["'])(?P<v>[^"'`\\]*)\1""", arg)
+        if lit and lit.group("v") == "script":
+            loader = True
+        elif not lit or lit.group("v").lower() == "script":
+            loader = bad = True
+    if not loader:
         return None
+    for arg in _call_args(body, _SETATTR):  # a second way to set what the check reads
+        lit = re.fullmatch(r"""(["'])(?P<v>[^"'`\\]*)\1""", arg)
+        bad = bad or not lit or lit.group("v").lower() in ("src", "integrity", "crossorigin")
     srcs = [(m.group("v"), m.span("v")) for m in LOADER_SRC.finditer(body)]
     sris = [(m.group("v"), m.span("v")) for m in LOADER_SRI.finditer(body)]
     anon = sum(m.group("v") == "anonymous" for m in LOADER_CO.finditer(body))
-    return srcs, sris, anon, len(LOADER_SRC_ANY.findall(body)) != len(srcs)
+    return srcs, sris, anon, bad or len(LOADER_SRC_ANY.findall(body)) != len(srcs)
 
 
 def _check_loader(root, where, parts, own):
@@ -655,8 +725,8 @@ def _check_loader(root, where, parts, own):
     "anonymous". Several srcs in one body share the body's integrity values."""
     srcs, sris, anon, loose = parts
     if loose or not srcs:
-        return [("fail", "%s: a script created by code must set src to a pinned URL written as a "
-                         "string, so the check can read it" % where)]
+        return [("fail", "%s: a script created by code must be made with createElement(\"script\") and set "
+                         "src to a pinned URL written as a string, so the check can read it" % where)]
     attrs = {"integrity": " ".join(v for v, _ in sris), "crossorigin": "anonymous" if anon >= len(srcs) else ""}
     out = []
     for url, _span in srcs:

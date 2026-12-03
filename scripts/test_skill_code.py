@@ -116,9 +116,13 @@ Covered:
  29. Default inline     - a shipped pinned shell, published with no flag, inlines its stylesheet
                            and script: no data-dash tag, no CDN URL, every code line in the page.
                            --inline publishes the same page byte for byte.
+ 30. Item history labels - each row's New, Changed, `since` and Unchanged label on both dashboards
+                           (owner ruling 2026-11-30), with publish's `hist` key. The clock is pinned
+                           and the zone is UTC. Grouped Procore skips keep their counts and the
+                           Read and Carried lists. A log with no history fields still publishes.
 
 Usage:  python3 scripts/test_skill_code.py
-Needs node on PATH for 1-3, 16, 18, 21 and 25; those are skipped with a notice if it is missing.
+Needs node on PATH for 1-3, 16, 18, 21, 25 and 30; those are skipped with a notice if it is missing.
 """
 import ast, atexit, json, os, re, shutil, subprocess, sys, tempfile, time, uuid
 
@@ -132,7 +136,8 @@ failures = []
 
 
 def check(name, ok, detail=""):
-    print(("  PASS  " if ok else "  FAIL  ") + name + (("  - " + str(detail)) if detail and not ok else ""))
+    # The label starts the line: bin/red-run's classifier reads a column-0 FAIL as an assertion.
+    print(("PASS  " if ok else "FAIL  ") + name + (("  - " + str(detail)) if detail and not ok else ""))
     if not ok:
         failures.append(name)
 
@@ -1194,10 +1199,25 @@ def test_tied_verdict():
 # Owner ruling 2026-10-07: a sixth Procore verdict, ranked below `tied` and above `skipped`.
 # Accepted cost blank AND Cost Impact blank, Vendor Proposed ties verbatim to the proposal
 # total. Template, VERDICTS and SKILL.md change together (D63, gate verdicts against publish).
-def _render_page(index_html, view_sort=None):
+def _clock_js(now):
+    """A harness prelude that pins the page's clock: `new Date()` and Date.now() return the instant
+    `now` (year, month, day, hour), read as UTC, and the zone is UTC. A day count then never reads
+    the real date or the machine's offset (P5)."""
+    y, mo, d, h = now
+    return ("process.env.TZ = 'UTC';\n"
+            "var __RealDate = Date, __FIXED = __RealDate.UTC(%d, %d, %d, %d);\n"
+            "Date = function () { if (!arguments.length) return new __RealDate(__FIXED);\n"
+            "  return new (Function.prototype.bind.apply(__RealDate, [null].concat([].slice.call(arguments))))(); };\n"
+            "Date.now = function () { return __FIXED; };\n"
+            "Date.UTC = __RealDate.UTC; Date.parse = __RealDate.parse; Date.prototype = __RealDate.prototype;\n"
+            % (y, mo - 1, d, h))
+
+
+def _render_page(index_html, view_sort=None, now=None):
     """Run the published page's own render() in node against a stub DOM. Returns
     ({element id: innerHTML}, [wrapper ids in markup order]). `view_sort` stores that sort in
-    the page's saved view (NetSuite's `ns_view_v2`), so a test can pick the verdict sort."""
+    the page's saved view (NetSuite's `ns_view_v2`), so a test can pick the verdict sort. `now`,
+    a (year, month, day, hour) tuple, pins the page's clock (see _clock_js)."""
     text = open(index_html, encoding="utf-8").read()
     # The page's scripts are the guard, the data block and the code. The code reads REVIEW from
     # the data block, so the two run together, in that order. The guard is not needed to render.
@@ -1233,6 +1253,8 @@ var getComputedStyle = function(){ return {getPropertyValue(){ return "1"; }}; }
 """ + ls_line + script + """
 console.log(JSON.stringify(out));
 """
+    if now is not None:
+        harness = _clock_js(now) + harness
     rc, o, err = run_node(harness)
     if rc != 0:
         sys.exit("ABORT: page render failed: %s" % (err or o))
@@ -1908,8 +1930,11 @@ def test_field_run():
         check("field run: injected items intact", len(items) == 7, len(items))
 
         # 2. skipped is compact; the rest are not
+        # The history keys (`hist`, `cause`, item 30) are the only other compact keys a skipped row
+        # may carry; item 30 checks that they are there.
+        compact = set(items["#SKP"]) - {"hist", "cause"}
         check("field run: skipped item carries only the compact keys",
-              set(items["#SKP"]) == SKIPPED_KEYS, sorted(set(items["#SKP"]) ^ SKIPPED_KEYS))
+              compact == SKIPPED_KEYS, sorted(compact ^ SKIPPED_KEYS))
         for doc in ("#CLR", "#FLG", "#TIE", "#UNG"):
             it = items[doc]
             check("field run: %s keeps facts, detail, po, poWarn" % doc,
@@ -3208,6 +3233,589 @@ def test_detail_cap():
               "BILL-LONG" in sent and "Read-only" in sent, err or o)
 
 
+# ------------------------------------- 30. item history labels (both dashboards, owner 2026-11-30)
+# Each row says how it stands against the last review: New, Changed (with what changed),
+# "<Verdict> since <date> · N days" for a waiting verdict held over two or more reviews, or
+# "Unchanged since last review". Each published row carries `hist` {k, was, since, atLeast}.
+# Fields the contract names: verdictSince, prevVerdict, prevAmount, changed, skipCause, and the
+# existing lastSeenPending and reviewedOn. Two fields it does not name are set only here, in
+# _HIST_PRIOR_KEY and _hist_log: the previous run's time (absent on a first run), and the rule that
+# lastSeenPending holds the last review that found the item pending (the prior run's date for an
+# item pending then). Labels are read from each row's own text, with tags stripped, so the
+# markup can change without moving a case.
+_HIST_NOW = "2026-12-03"
+_HIST_PRIOR = "2026-11-26"
+_HIST_PRIOR_KEY = "priorRunTime"
+_HIST_PC_STEM = "_procore_review_log.json"
+_HIST_NS_STEM = "_netsuite_review_log.json"
+_HIST_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+_HIST_ROW = re.compile(r'id="row(-?\d+)"')
+_HIST_CUT = re.compile(r"</details>|<details|<summary|<h2|class=\"empty")
+_HIST_SINCE_ANY = re.compile(r"\bsince (at least )?(\d{4}-\d\d-\d\d|[A-Z][a-z]{2} \d{1,2}\b"
+                             r"|\d{1,2}/\d{1,2}\b|\d{1,2} [A-Z][a-z]{2}\b)")
+_HIST_CONTROLS = ("<button", "<input", "<select", "<textarea")
+_HIST_CAUSES = (("cost-blank", "Accepted cost is blank in Procore"),
+                ("no-support", "No support attached"),
+                ("support-unread", "Support could not be read"),
+                ("no-folder", "Support not read: no folder connected"),
+                ("not-mapped", "Cost field not mapped in setup"),
+                ("proposed-mismatch", "Vendor Proposed does not match the proposal"),
+                ("not-added-up", "Commitment could not be added up"),
+                ("check-not-run", "A check could not run"),
+                ("other", "Other"))
+
+
+def _hist_text(fragment):
+    """The visible text of a markup fragment: tags become spaces, entities decode, spaces collapse."""
+    import html as htmllib
+    return re.sub(r"\s+", " ", htmllib.unescape(re.sub(r"<[^>]+>", " ", fragment))).strip()
+
+
+def _hist_row_texts(secs):
+    """{row id: visible text} for every row in the rendered sections. A row runs from its own id
+    to the next row, or to the first group or heading after it, so a label is read from its own row."""
+    out = {}
+    for sec in secs.values():
+        ms = list(_HIST_ROW.finditer(sec))
+        for n, m in enumerate(ms):
+            end = ms[n + 1].start() if n + 1 < len(ms) else len(sec)
+            seg = sec[m.start():end]
+            cut = _HIST_CUT.search(seg)
+            out[m.group(1)] = _hist_text(seg[:cut.start()] if cut else seg)
+    return out
+
+
+def _hist_since(text, word):
+    """The `<word> since ...` label in `text`, read as its parts, or None."""
+    m = re.search(r"\b%s since (at least )?(.{1,40}?) · (\d+)(\+?) days" % re.escape(word), text)
+    if not m:
+        return None
+    return {"atleast": m.group(1) is not None, "date": m.group(2), "n": m.group(3),
+            "plus": m.group(4) == "+"}
+
+
+def _hist_has_since(text):
+    return _HIST_SINCE_ANY.search(text) is not None
+
+
+def _hist_date_ok(text, iso):
+    """A since date in any of the forms a page might use: ISO, 'Nov 28', '11/28' or '28 Nov'."""
+    y, mo, d = (int(x) for x in iso.split("-"))
+    forms = (iso, "%s %d" % (_HIST_MONTHS[mo - 1], d), "%d/%d" % (mo, d), "%d %s" % (d, _HIST_MONTHS[mo - 1]))
+    return any(f in text for f in forms)
+
+
+def _hist_item(plugin, rid, doc, verdict, **kw):
+    """One log entry for either plugin. Procore's entry is _base's shape; NetSuite's is keyed by
+    record id. A history-open NetSuite item gets the warning publish needs, so it is not demoted."""
+    amount = kw.pop("amount", 1000)
+    if plugin == "procore":
+        b = _base(itemId=rid, docNo=doc, verdict=verdict, amount=amount)
+    else:
+        b = {"type": "Bill", "docNo": doc, "vendor": "V", "amount": amount, "trandate": "8/1/2026",
+             "verdict": verdict, "head": "h", "facts": ["f"], "detail": "d"}
+        if verdict == "history-open":
+            b["poWarning"] = "Billed ahead of vendor history"
+    b["reviewedOn"] = _HIST_NOW
+    b.update(kw)
+    return b
+
+
+def _hist_log(plugin, items, prior=True):
+    """The log one run writes. `prior` False is a first run: _HIST_PRIOR_KEY is then absent."""
+    if plugin == "procore":
+        log = {"lastCompletedRun": _HIST_NOW, "lastRunTime": _HIST_NOW + " 09:00", "suppressed": 0,
+               "config": {"company": "0", "icrToolId": "0"}, "items": items}
+    else:
+        log = {"lastCompletedRun": _HIST_NOW, "lastRunTime": _HIST_NOW + " 09:00",
+               "config": {"account": "1"}, "items": items}
+    if prior:
+        log[_HIST_PRIOR_KEY] = _HIST_PRIOR + " 09:00"
+    return log
+
+
+def _hist_publish(plugin, items, prior=True):
+    root, stem = (PC, _HIST_PC_STEM) if plugin == "procore" else (NS, _HIST_NS_STEM)
+    return _publish_page(root, stem, _hist_log(plugin, items, prior))
+
+
+def _hist_blob(html):
+    m = re.search(r"/\*__REVIEW_DATA__\*/(.*?)/\*__END__\*/", html, re.S)
+    return json.loads(m.group(1)) if m else {}
+
+
+def _hist_render(html, now=(2026, 12, 3, 9)):
+    """Render a published page with its clock pinned, or return None and fail one check when the
+    page's own code errors (the render is then not run again)."""
+    d = tempfile.mkdtemp(dir=_run_folder())
+    try:
+        p = os.path.join(d, "index.html")
+        with open(p, "w", encoding="utf-8") as f:
+            f.write(html)
+        return _render_page(p, now=now)[0]
+    except SystemExit as e:
+        check("history: the published page renders with no error", False, str(e)[-200:])
+        return None
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def _hist_controls(secs):
+    return sum(sec.count(tag) for sec in secs.values() for tag in _HIST_CONTROLS)
+
+
+def _hist_check_hist(name, it, exp):
+    """Publish's `hist` for one row: its shape, and the k and since the contract gives it."""
+    check("%s: publish keeps the row" % name, it is not None)
+    if it is None:
+        return
+    h = it.get("hist")
+    check("%s: publish writes hist with a k" % name, isinstance(h, dict) and "k" in h, h)
+    if not isinstance(h, dict):
+        return
+    check("%s: hist keys are k, was, since, atLeast" % name,
+          set(h) <= {"k", "was", "since", "atLeast"}, sorted(h))
+    if exp.get("k") is not None:
+        check("%s: hist.k is %s" % (name, exp["k"]), h.get("k") == exp["k"], h)
+    check("%s: hist.since is %s" % (name, "set" if exp.get("since") else "empty"),
+          bool(h.get("since")) == bool(exp.get("since")), h)
+    if exp.get("says"):
+        check("%s: hist.was names what changed" % name, bool(h.get("was")), h)
+    if exp.get("atleast"):
+        check("%s: hist.atLeast marks a start date that is only a floor" % name,
+              bool(h.get("atLeast")), h)
+
+
+def _hist_check_row(name, t, exp):
+    """The labels one row shows. Scope first: the row must render before any label is read."""
+    check("%s: the row renders on the page" % name, t is not None, "no row with this id")
+    if t is None:
+        return
+    shown = lambda word: bool(re.search(r"\b%s\b" % word, t))
+    check("%s: New %s" % (name, "shows" if exp.get("new") else "does not show"),
+          shown("New") == bool(exp.get("new")), t[:200])
+    check("%s: Changed %s" % (name, "shows" if exp.get("changed") else "does not show"),
+          shown("Changed") == bool(exp.get("changed")), t[:200])
+    if exp.get("says"):
+        check("%s: Changed says what changed (%s)" % (name, exp["says"]),
+              re.search(exp["says"], t) is not None, t[:200])
+    # Unchanged is absent unless a case says otherwise: a New, Changed or since row never shows it.
+    unchanged = exp.get("unchanged", False)
+    if unchanged is not None:
+        check("%s: Unchanged since last review %s" % (name, "shows" if unchanged else "does not show"),
+              ("Unchanged since last review" in t) == bool(unchanged), t[:200])
+    if exp.get("since"):
+        word, iso, n = exp["since"]
+        m = _hist_since(t, word)
+        check("%s: reads '%s since <date> · %s days'" % (name, word, n),
+              m is not None and m["n"] == n and m["plus"] == bool(exp.get("atleast"))
+              and m["atleast"] == bool(exp.get("atleast")), t[:200])
+        if m:
+            check("%s: since label names the start date %s" % (name, iso),
+                  _hist_date_ok(m["date"], iso), m["date"])
+    else:
+        check("%s: no since label" % name, not _hist_has_since(t), t[:200])
+
+
+# The rule rows, one list per plugin: (record id, doc, verdict, history fields, expectation).
+# `since` is (verdict word, start date, day count). Fixture amounts are placeholders.
+_HIST_RULES = {
+    "procore": (
+        ("7101", "#NEW-FIRST", "flagged", {"verdictSince": _HIST_NOW},
+         {"k": "new", "new": True}),
+        ("7102", "#NEW-BACK", "flagged", {"lastSeenPending": "2026-11-05", "verdictSince": _HIST_NOW},
+         {"k": "new", "new": True}),
+        ("7103", "#CHG-VERDICT", "flagged",
+         {"prevVerdict": "clear", "prevAmount": 1000, "lastSeenPending": _HIST_PRIOR,
+          "verdictSince": _HIST_NOW, "changed": ["verdict"]},
+         {"k": "chg", "changed": True, "says": r"was Clear"}),
+        ("7104", "#CHG-AMOUNT", "flagged",
+         {"amount": 2000, "prevVerdict": "flagged", "prevAmount": 1000, "lastSeenPending": _HIST_PRIOR,
+          "verdictSince": "2026-11-28", "changed": ["amount"]},
+         {"k": "chg", "changed": True, "says": r"amount was \$?1,?000", "since": ("Flagged", "2026-11-28", "5")}),
+        ("7105", "#CHG-FIELD", "clear",
+         {"prevVerdict": "clear", "prevAmount": 1000, "lastSeenPending": _HIST_PRIOR,
+          "verdictSince": "2026-11-20", "changed": ["field:Checked figure"]},
+         {"k": "chg", "changed": True, "says": r"Checked figure"}),
+        ("7106", "#CHG-ATTACH", "clear",
+         {"prevVerdict": "clear", "prevAmount": 1000, "lastSeenPending": _HIST_PRIOR,
+          "verdictSince": "2026-11-20", "changed": ["attachment"]},
+         {"k": "chg", "changed": True, "says": r"(?i)attach"}),
+        ("7107", "#SINCE-HELD", "flagged",
+         {"prevVerdict": "flagged", "prevAmount": 1000, "lastSeenPending": _HIST_PRIOR,
+          "verdictSince": _HIST_PRIOR, "changed": []},
+         {"k": "same", "since": ("Flagged", _HIST_PRIOR, "7")}),
+        ("7108", "#UNCH-CLEAR", "clear",
+         {"prevVerdict": "clear", "prevAmount": 1000, "lastSeenPending": _HIST_PRIOR,
+          "verdictSince": "2026-11-20", "changed": []},
+         {"k": "same", "unchanged": True}),
+        ("7109", "#UNCH-TIED", "tied",
+         {"prevVerdict": "tied", "prevAmount": 1000, "lastSeenPending": _HIST_PRIOR,
+          "verdictSince": "2026-11-20", "changed": []},
+         {"k": "same", "unchanged": True}),
+        ("7110", "#PREC-NEW", "flagged",
+         {"amount": 2000, "prevAmount": 1000, "lastSeenPending": "2026-11-05",
+          "verdictSince": _HIST_NOW, "changed": ["amount"]},
+         {"k": "new", "new": True}),
+        ("7112", "#GATE-HELD", "ungated",
+         {"prevVerdict": "ungated", "prevAmount": 1000, "lastSeenPending": _HIST_PRIOR,
+          "verdictSince": "2026-11-22", "changed": []},
+         {"k": "same", "since": ("Gate unknown", "2026-11-22", "11")}),
+        ("7113", "#SKIP-HELD", "skipped",
+         {"skipCause": "cost-blank", "prevVerdict": "skipped", "prevAmount": 1000,
+          "lastSeenPending": _HIST_PRIOR, "verdictSince": "2026-11-30", "changed": []},
+         {"k": "same", "since": ("Skipped", "2026-11-30", "3")}),
+    ),
+    "netsuite": (
+        ("7201", "#NEW-BACK", "flagged", {"lastSeenPending": "2026-11-05", "verdictSince": _HIST_NOW},
+         {"k": "new", "new": True}),
+        ("7202", "#CHG-VERDICT", "flagged",
+         {"prevVerdict": "clear", "prevAmount": 1000, "lastSeenPending": _HIST_PRIOR,
+          "verdictSince": _HIST_NOW, "changed": ["verdict"]},
+         {"k": "chg", "changed": True, "says": r"was Clear"}),
+        ("7203", "#CHG-AMOUNT", "flagged",
+         {"amount": 2000, "prevVerdict": "flagged", "prevAmount": 1000, "lastSeenPending": _HIST_PRIOR,
+          "verdictSince": "2026-11-29", "changed": ["amount"]},
+         {"k": "chg", "changed": True, "says": r"amount was \$?1,?000", "since": ("Flagged", "2026-11-29", "4")}),
+        ("7204", "#CHG-ATTACH", "clear",
+         {"prevVerdict": "clear", "prevAmount": 1000, "lastSeenPending": _HIST_PRIOR,
+          "verdictSince": "2026-11-20", "changed": ["attachment"]},
+         {"k": "chg", "changed": True, "says": r"(?i)attach"}),
+        ("7205", "#HIST-SINCE", "history-open",
+         {"prevVerdict": "history-open", "prevAmount": 1000, "lastSeenPending": _HIST_PRIOR,
+          "verdictSince": "2026-11-28", "changed": []},
+         {"k": "same", "since": ("History open", "2026-11-28", "5")}),
+        ("7206", "#UNCH-CLEAR", "clear",
+         {"prevVerdict": "clear", "prevAmount": 1000, "lastSeenPending": _HIST_PRIOR,
+          "verdictSince": "2026-11-20", "changed": []},
+         {"k": "same", "unchanged": True}),
+        ("7207", "#PREC-NEW", "flagged",
+         {"amount": 2000, "prevAmount": 1000, "lastSeenPending": "2026-11-05",
+          "verdictSince": _HIST_NOW, "changed": ["amount"]},
+         {"k": "new", "new": True}),
+        ("7208", "#FLG-SINCE", "flagged",
+         {"prevVerdict": "flagged", "prevAmount": 1000, "lastSeenPending": _HIST_PRIOR,
+          "verdictSince": _HIST_PRIOR, "changed": []},
+         {"k": "same", "since": ("Flagged", _HIST_PRIOR, "7")}),
+    ),
+}
+
+
+def _hist_rules_items(plugin, with_history=True):
+    items = {}
+    for rid, doc, verdict, kw, _exp in _HIST_RULES[plugin]:
+        items[rid] = _hist_item(plugin, rid, doc, verdict, **(dict(kw) if with_history else {}))
+    return items
+
+
+def test_history_labels():
+    """Each rule, on each dashboard: New (brand new, and back after leaving the queue), Changed
+    (the verdict, an amount, a checked field, an attachment), `since` on a waiting verdict held
+    over two reviews, and Unchanged on a settled verdict. Precedence: New beats Changed, a held
+    waiting verdict with a changed figure shows both, and `since` hides Unchanged. Tied (Procore)
+    never carries `since`. Checked on publish's `hist` and on the rendered row text."""
+    for plugin in ("procore", "netsuite"):
+        label = "history %s" % plugin
+        r, html = _hist_publish(plugin, _hist_rules_items(plugin))
+        check("%s: publish runs with the history fields" % label, r.returncode == 0,
+              (r.stderr or r.stdout)[-200:])
+        if r.returncode != 0:
+            continue
+        by = {i["doc"]: i for i in _hist_blob(html).get("items", [])}
+        for rid, doc, verdict, kw, exp in _HIST_RULES[plugin]:
+            _hist_check_hist("%s %s" % (label, doc), by.get(doc), exp)
+        secs = _hist_render(html)
+        if secs is None:
+            continue
+        texts = _hist_row_texts(secs)
+        for rid, doc, verdict, kw, exp in _HIST_RULES[plugin]:
+            _hist_check_row("%s %s" % (label, doc), texts.get(rid), exp)
+
+
+def test_history_first_run():
+    """A first run (no prior run in the log) shows no New, Changed, since or Unchanged label on
+    any row, even where the entries carry history, and the page says why."""
+    for plugin in ("procore", "netsuite"):
+        label = "history first run %s" % plugin
+        items = {}
+        for rid, doc, verdict, kw, _exp in _HIST_RULES[plugin]:
+            extra = {"skipCause": kw["skipCause"]} if "skipCause" in kw else {}
+            items[rid] = _hist_item(plugin, rid, doc, verdict, verdictSince=_HIST_NOW, **extra)
+        r, html = _hist_publish(plugin, items, prior=False)
+        check("%s: publish runs" % label, r.returncode == 0, (r.stderr or r.stdout)[-200:])
+        if r.returncode != 0:
+            continue
+        secs = _hist_render(html)
+        if secs is None:
+            continue
+        # Rows that sit in the list: the skipped row is in a group, checked by the page text below.
+        live = [(rid, doc) for rid, doc, verdict, _kw, _e in _HIST_RULES[plugin] if verdict != "skipped"]
+        texts = _hist_row_texts(secs)
+        for rid, doc in live:
+            _hist_check_row("%s %s" % (label, doc), texts.get(rid), {"unchanged": False})
+        page = _hist_text(" ".join(secs.values()))
+        check("%s: no since label anywhere on the page" % label, not _hist_has_since(page), page[:200])
+        check("%s: no Unchanged label anywhere on the page" % label,
+              "Unchanged since last review" not in page, page[:200])
+        check("%s: the page says why there are no labels" % label,
+              re.search(r"first review", page, re.I) is not None, page[:200])
+
+
+def test_history_old_log_control():
+    """Control, green on the old code too: a log written before history labels, with none of the new
+    fields and no prior run, publishes and renders with no error and no New, Changed or Unchanged
+    label. The old fields it does carry (reviewedOn, lastSeenPending) must not be read as history."""
+    for plugin in ("procore", "netsuite"):
+        label = "history old log %s" % plugin
+        items = {
+            "7401": _hist_item(plugin, "7401", "#OLD-FLG", "flagged",
+                               reviewedOn=_HIST_PRIOR, lastSeenPending=_HIST_PRIOR),
+            "7402": _hist_item(plugin, "7402", "#OLD-CLR", "clear",
+                               reviewedOn=_HIST_PRIOR, lastSeenPending=_HIST_PRIOR),
+        }
+        r, html = _hist_publish(plugin, items, prior=False)
+        check("%s: the old log publishes" % label, r.returncode == 0, (r.stderr or r.stdout)[-200:])
+        if r.returncode != 0:
+            continue
+        secs = _hist_render(html)
+        if secs is None:
+            continue
+        texts = _hist_row_texts(secs)
+        check("%s: its rows render" % label, len(texts) == len(items), sorted(texts))
+        for rid, it in items.items():
+            t = texts.get(rid, "")
+            check("%s %s: no New, Changed or Unchanged label" % (label, it["docNo"]),
+                  not re.search(r"\b(New|Changed)\b", t) and "Unchanged since last review" not in t, t[:200])
+
+
+def test_history_since_at_least():
+    """An item logged before this shipped, held over the prior run, shows `since at least <date> ·
+    N+ days` from its prior review date. Its start is a floor, so hist.atLeast is set. It is never
+    New or Changed just because the history fields are missing."""
+    for plugin in ("procore", "netsuite"):
+        label = "history since-at-least %s" % plugin
+        items = {
+            "7701": _hist_item(plugin, "7701", "#OLD-FLG", "flagged",
+                               reviewedOn=_HIST_PRIOR, lastSeenPending=_HIST_PRIOR),
+            "7702": _hist_item(plugin, "7702", "#OLD-CLR", "clear",
+                               reviewedOn=_HIST_PRIOR, lastSeenPending=_HIST_PRIOR),
+        }
+        r, html = _hist_publish(plugin, items)
+        check("%s: publish runs" % label, r.returncode == 0, (r.stderr or r.stdout)[-200:])
+        if r.returncode != 0:
+            continue
+        by = {i["doc"]: i for i in _hist_blob(html).get("items", [])}
+        _hist_check_hist("%s #OLD-FLG" % label, by.get("#OLD-FLG"),
+                         {"since": True, "atleast": True})
+        secs = _hist_render(html)
+        if secs is None:
+            continue
+        texts = _hist_row_texts(secs)
+        _hist_check_row("%s #OLD-FLG" % label, texts.get("7701"),
+                        {"since": ("Flagged", _HIST_PRIOR, "7"), "atleast": True})
+        _hist_check_row("%s #OLD-CLR" % label, texts.get("7702"), {"unchanged": None})
+
+
+def test_history_day_count_month_boundary():
+    """N counts calendar days across a month end. A since date of 28 Nov reads 5 days on 3 Dec, and
+    30 Nov reads 3 days, at 01:00 and at 22:00 on the same day alike. A rounding or a day-of-month
+    subtraction fails here."""
+    for plugin in ("procore", "netsuite"):
+        label = "history day count %s" % plugin
+        items = {
+            "7901": _hist_item(plugin, "7901", "#BND-A", "flagged", prevVerdict="flagged",
+                               prevAmount=1000, lastSeenPending=_HIST_PRIOR, verdictSince="2026-11-28",
+                               changed=[]),
+            "7902": _hist_item(plugin, "7902", "#BND-B", "flagged", prevVerdict="flagged",
+                               prevAmount=1000, lastSeenPending=_HIST_PRIOR, verdictSince="2026-11-30",
+                               changed=[]),
+        }
+        r, html = _hist_publish(plugin, items)
+        check("%s: publish runs" % label, r.returncode == 0, (r.stderr or r.stdout)[-200:])
+        if r.returncode != 0:
+            continue
+        for hour in (1, 22):
+            secs = _hist_render(html, now=(2026, 12, 3, hour))
+            if secs is None:
+                continue
+            texts = _hist_row_texts(secs)
+            tag = "%s at %02d:00" % (label, hour)
+            _hist_check_row("%s #BND-A" % tag, texts.get("7901"),
+                            {"since": ("Flagged", "2026-11-28", "5"), "unchanged": False})
+            _hist_check_row("%s #BND-B" % tag, texts.get("7902"),
+                            {"since": ("Flagged", "2026-11-30", "3"), "unchanged": False})
+
+
+def test_history_queue_sizes():
+    """An empty queue renders with no row and no label. A full queue (62 held waiting items) shows
+    the same since label on every row, so no row is dropped or left unlabelled."""
+    for plugin in ("procore", "netsuite"):
+        label = "history queue %s" % plugin
+        r, html = _hist_publish(plugin, {})
+        check("%s: an empty queue publishes" % label, r.returncode == 0, (r.stderr or r.stdout)[-200:])
+        if r.returncode == 0:
+            secs = _hist_render(html)
+            if secs is not None:
+                check("%s: an empty queue has no row and no label" % label,
+                      _hist_row_texts(secs) == {}, sorted(_hist_row_texts(secs)))
+        items = {}
+        for n in range(62):
+            rid = str(7800 + n)
+            items[rid] = _hist_item(plugin, rid, "#FULL-%03d" % n, "flagged", prevVerdict="flagged",
+                                    prevAmount=1000, lastSeenPending=_HIST_PRIOR, verdictSince="2026-11-20",
+                                    changed=[])
+        r, html = _hist_publish(plugin, items)
+        check("%s: a full queue publishes" % label, r.returncode == 0, (r.stderr or r.stdout)[-200:])
+        if r.returncode != 0:
+            continue
+        secs = _hist_render(html)
+        if secs is None:
+            continue
+        texts = _hist_row_texts(secs)
+        check("%s: all 62 rows render" % label, len(texts) == 62, len(texts))
+        for n in range(62):
+            rid = str(7800 + n)
+            _hist_check_row("%s #FULL-%03d" % (label, n), texts.get(rid),
+                            {"since": ("Flagged", "2026-11-20", "13"), "unchanged": False})
+
+
+def test_history_published_keys():
+    """Publish keeps `hist` and `cause` on a skipped row (SKIPPED_KEYS names both), and the skipped
+    row's `cause` is the log's skipCause. Publish needs no clock: no day count is written."""
+    mod = _load_publish(PC, "hist_keys")
+    check("history keys: SKIPPED_KEYS names hist and cause",
+          "hist" in mod.SKIPPED_KEYS and "cause" in mod.SKIPPED_KEYS, mod.SKIPPED_KEYS)
+    r, html = _hist_publish("procore", {
+        "7113": _hist_item("procore", "7113", "#SKIP-HELD", "skipped", skipCause="no-support",
+                           prevVerdict="skipped", prevAmount=1000, lastSeenPending=_HIST_PRIOR,
+                           verdictSince="2026-11-30", changed=[])})
+    check("history keys: publish runs", r.returncode == 0, (r.stderr or r.stdout)[-200:])
+    if r.returncode != 0:
+        return
+    it = {i["doc"]: i for i in _hist_blob(html).get("items", [])}.get("#SKIP-HELD", {})
+    check("history keys: the skipped row carries hist", isinstance(it.get("hist"), dict), sorted(it))
+    check("history keys: the skipped row carries its cause", it.get("cause") == "no-support",
+          it.get("cause"))
+
+
+def _hist_group_check(name, t, groups, expand=()):
+    """Procore's skipped groups in one section's text. `groups`: (cause label, count, item docs).
+    Each label appears once, carries its count, and holds its own items. `expand`: (text, label)
+    pairs that must sit under that label, so a Read or Carried list stays reachable in its group."""
+    found = sorted((t.find(lab), lab) for lab, _n, _d in groups if t.find(lab) >= 0)
+
+    def under(p):
+        before = [lab for q, lab in found if 0 <= q < p]
+        return before[-1] if before else None
+
+    for lab, n, docs in groups:
+        check("%s: one row for %s" % (name, lab), t.count(lab) == 1, t.count(lab))
+        pos = t.find(lab)
+        if pos < 0:
+            continue
+        starts = [t.find(d) for d in docs if t.find(d) > pos]
+        header = t[pos + len(lab):min(starts) if starts else len(t)]
+        check("%s: %s carries its count %d" % (name, lab, n),
+              re.search(r"(?<![\d,.])%d(?![\d,])" % n, header) is not None, header[:80])
+        for d in docs:
+            check("%s: %s sits under %s" % (name, d, lab), under(t.find(d)) == lab,
+                  under(t.find(d)))
+    for text, lab in expand:
+        check("%s: %s stays reachable under %s" % (name, text, lab),
+              under(t.find(text)) == lab, under(t.find(text)))
+
+
+def test_history_skip_groups():
+    """Procore's skipped items group by cause: one row per reason with its count, the items inside,
+    and each item's Read and Carried forward lists still reachable inside its group. A skipped item
+    with no skipCause key falls in Other and is never dropped."""
+    r, html = _hist_publish("procore", {
+        "7301": _hist_item("procore", "7301", "#SK-A1", "skipped", skipCause="cost-blank",
+                           supportRead=["Read-one.pdf"], supportCarried=["Carried-two.pdf"]),
+        "7302": _hist_item("procore", "7302", "#SK-A2", "skipped", skipCause="cost-blank"),
+        "7303": _hist_item("procore", "7303", "#SK-B1", "skipped", skipCause="no-support"),
+        "7304": _hist_item("procore", "7304", "#SK-C1", "skipped", skipCause="other"),
+        "7305": _hist_item("procore", "7305", "#SK-N1", "skipped"),
+    })
+    check("skip groups: publish runs", r.returncode == 0, (r.stderr or r.stdout)[-200:])
+    if r.returncode != 0:
+        return
+    secs = _hist_render(html)
+    if secs is None:
+        return
+    t = _hist_text(secs.get("skipwrap", ""))
+    _hist_group_check("skip groups", t, [
+        ("Accepted cost is blank in Procore", 2, ["#SK-A1", "#SK-A2"]),
+        ("No support attached", 1, ["#SK-B1"]),
+        ("Other", 2, ["#SK-C1", "#SK-N1"]),
+    ], expand=[("Read-one.pdf", "Accepted cost is blank in Procore"),
+               ("Carried-two.pdf", "Accepted cost is blank in Procore")])
+
+
+def test_history_skip_groups_queue_sizes():
+    """Procore's skipped groups at the two sizes: an empty skipped set shows no cause group, and a
+    full set (62 items across all nine causes) shows each cause once with its own count and every
+    item under its cause."""
+    r, html = _hist_publish("procore", {})
+    check("skip groups empty: publish runs", r.returncode == 0, (r.stderr or r.stdout)[-200:])
+    if r.returncode == 0:
+        secs = _hist_render(html)
+        if secs is not None:
+            t = _hist_text(secs.get("skipwrap", ""))
+            check("skip groups empty: no cause group shows",
+                  not any(lab in t for _c, lab in _HIST_CAUSES), t[:200])
+    # Every other "other" item has no skipCause key at all: it must still land in Other.
+    items, groups = {}, {c: (lab, []) for c, lab in _HIST_CAUSES}
+    keys = [c for c, _lab in _HIST_CAUSES]
+    for n in range(62):
+        rid, cause, doc = str(7600 + n), keys[n % len(keys)], "#FS-%03d" % n
+        kw = {} if (cause == "other" and n % 2) else {"skipCause": cause}
+        items[rid] = _hist_item("procore", rid, doc, "skipped", **kw)
+        groups[cause][1].append(doc)
+    r, html = _hist_publish("procore", items)
+    check("skip groups full: publish runs", r.returncode == 0, (r.stderr or r.stdout)[-200:])
+    if r.returncode != 0:
+        return
+    secs = _hist_render(html)
+    if secs is None:
+        return
+    t = _hist_text(secs.get("skipwrap", ""))
+    _hist_group_check("skip groups full", t, [
+        (lab, len(docs), docs) for c, (lab, docs) in groups.items() if docs])
+
+
+def test_history_adds_no_control():
+    """No response or decision control is added (D91): the rendered controls match a page without
+    the history fields. A marks key and a view key keep their names (D38, D39), and the default sort
+    stays newest (D40). The labels themselves must show, so the case is red until they do."""
+    for plugin in ("procore", "netsuite"):
+        label = "history no-control %s" % plugin
+        r1, with_html = _hist_publish(plugin, _hist_rules_items(plugin))
+        r2, without_html = _hist_publish(plugin, _hist_rules_items(plugin, with_history=False))
+        check("%s: both pages publish" % label, r1.returncode == 0 and r2.returncode == 0,
+              (r1.stderr + r2.stderr)[-200:])
+        if r1.returncode != 0 or r2.returncode != 0:
+            continue
+        s1 = _hist_render(with_html)
+        s2 = _hist_render(without_html)
+        if s1 is None or s2 is None:
+            continue
+        texts = _hist_row_texts(s1)
+        check("%s: the labelled page shows labels" % label,
+              any("since" in t or "Unchanged since last review" in t or re.search(r"\bNew\b", t)
+                  for t in texts.values()), sorted(texts)[:5])
+        check("%s: the same controls as a page without history" % label,
+              _hist_controls(s1) == _hist_controls(s2), (_hist_controls(s1), _hist_controls(s2)))
+    pc = _asset(PC, "dashboard.js")
+    ns = _asset(NS, "dashboard.js")
+    check("history keys: the Procore marks key and view key keep their names",
+          "pc_marks_v1" in pc and 'VKEY="pc_view_v3"' in pc, "")
+    check("history keys: the NetSuite marks key and view key keep their names",
+          "ns_marks_v1" in ns and 'VKEY="ns_view_v2"' in ns, "")
+    check("history keys: the default sort stays newest on both",
+          'DEFV={sort:"newest"' in pc and 'DEFV={sort:"newest"' in ns, "")
+
+
 def main():
     print("Skill code checks\n")
     if shutil.which("node"):
@@ -3271,6 +3879,17 @@ def main():
     test_shell_needs_dashboard_js()
     test_default_publish_inlines_shell()
     test_pinned_shell_publishes_cdn_tags()
+    test_history_published_keys()
+    if shutil.which("node"):
+        test_history_labels()
+        test_history_first_run()
+        test_history_old_log_control()
+        test_history_since_at_least()
+        test_history_day_count_month_boundary()
+        test_history_queue_sizes()
+        test_history_skip_groups()
+        test_history_skip_groups_queue_sizes()
+        test_history_adds_no_control()
     print()
     if failures:
         print("FAILED: " + "; ".join(failures))

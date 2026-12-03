@@ -111,3 +111,4 @@ Generated from the frontmatter and the first outcome sentence of every record in
 | D121 | `derived-values-not-raw-fields` | Return derived values, not raw fields | settled | 2026-11-30 | A run finishes its review without blocked reads, and no raw record text is forced through. |
 | D122 | `progress-lines-allowed` | Short progress lines are allowed in chat | settled | 2026-11-30 | The reader sees a long run is alive, and the final reply stays one headline. |
 | D123 | `culls-run-plan-refute` | Plan and refute every cull | settled | 2026-12-03 | Nothing a reader or a run depends on is cut by mistake. |
+| pending | `item-history-labels` | Label each row against the last review | settled | 2026-12-03 | A reviewer sees what needs a fresh look without reading every row again. |

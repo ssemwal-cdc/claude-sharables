@@ -187,7 +187,7 @@ function histChange(it,sinceShown){
 }
 // The end of the freshness line, over the rows the filter leaves in view.
 function histTail(items){
-  if(REVIEW.firstRun)return "First review: history labels start with the next run.";
+  if(REVIEW.firstRun)return "First review: labels start with the next run.";
   var n=0,c=0;
   items.forEach(function(i){if(i.hist){if(i.hist.k==="new")n++;else if(i.hist.k==="chg")c++}});
   return (n||c)?n+" new, "+c+" changed since last review":"Nothing new or changed since last review";
@@ -329,7 +329,7 @@ function render(){
 
   document.getElementById("skipwrap").innerHTML = (vSkipped.length||!viewActive())
     ? '<h2>Not ready for review ('+cnt(vSkipped,skipped)+')</h2>'+
-      '<p class="seclead">Not approved, not rejected. These sit on your gate step with no cost value, no attachment, or both. Rejecting sends them back for the cost information the step asks for. Grouped by cause; open a cause to see its items.</p>'+
+      '<p class="seclead">Not approved, not rejected. These sit on your gate step with no cost value, no attachment, or both. Rejecting sends them back for the cost information the step asks for. Grouped by cause.</p>'+
       skipGroups(vSkipped,skipped)
     : "";
   trimMores();

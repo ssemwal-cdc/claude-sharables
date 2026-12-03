@@ -8,7 +8,7 @@ date: 2026-09-18
 # Review-only plugins
 
 **Rule.** Remove execute mode from both plugins. Every removed line of prose and code lives on branch `archive/actionable-retired`.
-The branch holds one file per source, at the path `actionable-retired/<original path>`. It is read-only reference.
+The branch holds 21 files under `actionable-retired/`, one per source file. A file cut in part takes `.cut` before its extension. A file cut whole keeps its own name. The paths are per plugin (`netsuite-approval-review/`, `procore-open-items-review/`), `_shared/` and `scripts/`, not the plugin paths. The branch README maps each file to its original path and lines. It is read-only reference.
 Never install, sync or merge from it.
 Keep every state key and every mark key as it is, so a reinstated execute mode reads old logs unchanged.
 
@@ -25,15 +25,16 @@ The cut files first sat in a folder at the repo root. They moved to a branch on 
 A branch keeps the files readable and diffable. It adds no folder to the tree.
 The shared layout decision, claude-settings decision one-layout-every-repo, says a repo has no history folder.
 Nothing on the branch installs or ships. The validator never reads it.
-The cut sites in the live files name the branch. Their paths still resolve on it.
+Each cut-site comment in the live files names the branch and the cut file. Those paths resolve on the branch, not in this tree.
 
 The three things a revert cannot fix are the reasons for the three guard rules below.
 
-**Reinstatement recipe.** Two paths.
-By hand: read the map with `git show archive/actionable-retired:actionable-retired/README.md`.
-Or check the branch out with `git worktree add <dir> archive/actionable-retired`.
-Paste each file back at the path the map names. Diff first, because the live file may have moved on.
-By git: tag the last `main` commit before the merge as `execute-mode-last`.
+**Reinstatement recipe.** Two paths. Every command here only reads.
+By hand: fetch with `git fetch origin`, then read the map with `git show origin/archive/actionable-retired:actionable-retired/README.md`.
+List the cut files with `git ls-tree -r --name-only origin/archive/actionable-retired -- actionable-retired`.
+Read one with `git show origin/archive/actionable-retired:actionable-retired/_shared/dash-render-tail.cut.block`.
+Paste each chunk back at the path the map names. Diff first, because the live file may have moved on.
+By git: the tag `execute-mode-last` already exists on origin. It points at `cdaaf90`, the last `main` commit before the merge. Run `git fetch origin --tags` to get it.
 Run `git revert -m 1 4b0dff1` on a branch, resolve drift against the tag, and open a pull request.
 The superseded records below return to `settled` in that same pull request.
 
@@ -45,7 +46,9 @@ The superseded records below return to `settled` in that same pull request.
 
 **What was cut.** Eleven execute-mode decisions folded into D116, the execute-mode rules are retired.
 The cut covers both `SKILL.md` files, both step-8 references and both dashboard templates.
-It covers four shared blocks, both publish scripts, the validator checks and the test assertions.
+It covers both publish scripts, the validator checks and the test assertions.
+It covers seven shared-block files: `dash-band-track.cut.block`, `dash-float-css.cut.block`, `dash-header-mirror.block`, `dash-of-total.cut.block`, `dash-render-tail.cut.block`, `skill-artifact-host.cut.block` and `skill-close-down.cut.block`.
+It also covers the measurement script (`scripts/measure_float.cut.js`) and the Procore lenses reference (`references/lenses-delivery-design.cut.md`).
 The branch README maps each retired file to its original path and lines.
 
 **What stays.** D6, never act without an instruction, stays settled. It is now trivially true and still the right rule if execute mode returns. D29, auto mode, stays. D87, a run closes its tabs, stays.

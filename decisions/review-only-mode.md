@@ -7,8 +7,9 @@ date: 2026-09-18
 ---
 # Review-only plugins
 
-**Rule.** Remove execute mode from both plugins. Move every removed line of prose and code into `actionable-retired/`, one file per source, named by its original path.
-Do it in one pull request, from one branch, so one `git revert` of the merge commit also puts it back.
+**Rule.** Remove execute mode from both plugins. Every removed line of prose and code lives on branch `archive/actionable-retired`.
+The branch holds one file per source, at the path `actionable-retired/<original path>`. It is read-only reference.
+Never install, sync or merge from it.
 Keep every state key and every mark key as it is, so a reinstated execute mode reads old logs unchanged.
 
 **Outcome protected.** A reviewer gets a dashboard with no decision controls. A future session can read what was removed, diff it against the live files, and put it back.
@@ -19,18 +20,21 @@ The owner chose this on 2026-09-18, after weighing a second plugin and a stored 
 Both kept execute mode alive for somebody. Nobody needs it today.
 Dead code that no user can reach is not built, so it goes.
 
-Reinstatement has to stay cheap, and readable without git archaeology.
-So the removed material lives in `actionable-retired/`, in the tree, where a session can open it and diff it.
-Git gives the second path. When the removal is one merge commit, one revert restores everything together.
-Splitting the removal across several pull requests would make that revert a hunt.
-
-The folder sits at the repo root, outside `plugins/`, so nothing in it installs or ships. The validator skips it.
+Reinstatement has to stay cheap, and readable without digging through history.
+The cut files first sat in a folder at the repo root. They moved to a branch on 2026-12-03.
+A branch keeps the files readable and diffable. It adds no folder to the tree.
+The shared layout decision, claude-settings decision one-layout-every-repo, says a repo has no history folder.
+Nothing on the branch installs or ships. The validator never reads it.
+The cut sites in the live files name the branch. Their paths still resolve on it.
 
 The three things a revert cannot fix are the reasons for the three guard rules below.
 
-**Reinstatement recipe.** Two paths, and the folder README carries both.
-By hand: open `actionable-retired/`, read its README map, and paste each file back at the path it names. Diff first, because the live file may have moved on.
-By git: tag the last `main` commit before the merge as `execute-mode-last`. Run `git revert -m 1 4b0dff1` on a branch, resolve drift against the tag, and open a pull request.
+**Reinstatement recipe.** Two paths.
+By hand: read the map with `git show archive/actionable-retired:actionable-retired/README.md`.
+Or check the branch out with `git worktree add <dir> archive/actionable-retired`.
+Paste each file back at the path the map names. Diff first, because the live file may have moved on.
+By git: tag the last `main` commit before the merge as `execute-mode-last`.
+Run `git revert -m 1 4b0dff1` on a branch, resolve drift against the tag, and open a pull request.
 The superseded records below return to `settled` in that same pull request.
 
 **Guard rules for the removal.**
@@ -39,21 +43,10 @@ The superseded records below return to `settled` in that same pull request.
 2. Never rename a per-item marks key. D38, never rename a marks key, still applies, even with nothing writing them.
 3. Never change what a verdict means. A `clear` stays a recommendation. D63, gate verdicts against publish, still applies.
 
-**Plan, in order.**
-
-1. Tag `main` at its current head as `execute-mode-last` and push the tag. Create `actionable-retired/` with a README. The README holds the reinstatement recipe and a two-column map: retired file, original path and lines.
-2. In both `SKILL.md` files, cut the Two modes section, Step 8 and the execute-only Absolute rules. Save each cut as `actionable-retired/<plugin>/SKILL.md.cut.md`. Renumber Step 9 to Step 8. Keep the rule that never calls a write endpoint. Keep the rule that never approves on its own judgement.
-3. Move both `references/step-8-execute.md` files into the folder under their plugin. Cut the execute paragraph from `references/lenses-delivery-design.md` into a `.cut.md` beside them.
-4. In both `dashboard_template.html` files, cut the decision controls. That is the three buttons and the reject-reason input. It is the `mark` and `setText` functions. It is the `#bar` element, its renderer, and the marks read from local storage. Save the cut as `actionable-retired/<plugin>/dashboard_template.cut.html`, with a line comment at each cut site in the live file. Keep the row link, the details and the verdict pill. Keep every mark-key name in a comment naming this record.
-5. Move `dash-header-mirror.block` into `actionable-retired/_shared/` and remove its marked sites. Cut the execute lines from `dash-band-track.block`, `dash-of-total.block`, `skill-artifact-host.block` and `skill-close-down.block` into `.cut` files beside it. Sync and check. D58, sync shared blocks from canonical.
-6. In both `publish_dashboard.py` files, cut the execute payload fields into `publish_dashboard.cut.py`. Keep reading `actions` so an old log still loads.
-7. In `scripts/shared_blocks.py`, move `check_execute_type_coverage` and `check_execute_prompt_purity` into `actionable-retired/scripts/`. Remove their two calls from `scripts/validate.py`. Add `actionable-retired/` to the validator's skip list. Keep the verdict checks.
-8. In `scripts/test_skill_code.py`, move `test_gate_states` and the bar and mirror assertions of `test_dashboard_view` into `actionable-retired/scripts/`. Add one assertion that neither template contains `onclick="mark(` or an element with id `bar`. Break it once and watch it go red.
-9. Run the float measurement by hand on both renders. D70, measure position in a browser. Record the queue rows visible in the first 700px as a finding.
-10. Fold eleven execute-mode decisions into D116, the execute-mode rules are retired. Delete their files and index rows. Close F215, execute button blocked state, and F163, purchase order route, as moot. Regenerate the indexes.
-11. Rewrite the marketplace descriptions, the READMEs, `CLAUDE.md` and the onboarding sheet. No line may say the dashboard approves or responds. Add a `CLAUDE.md` line naming `actionable-retired/` as read-only reference.
-12. Bump the four version sites in one commit. D43, four synced version sites.
-13. Open one pull request. The maintainer claims ids in the last commit and merges. The merge sha goes into this record under Evidence.
+**What was cut.** Eleven execute-mode decisions folded into D116, the execute-mode rules are retired.
+The cut covers both `SKILL.md` files, both step-8 references and both dashboard templates.
+It covers four shared blocks, both publish scripts, the validator checks and the test assertions.
+The branch README maps each retired file to its original path and lines.
 
 **What stays.** D6, never act without an instruction, stays settled. It is now trivially true and still the right rule if execute mode returns. D29, auto mode, stays. D87, a run closes its tabs, stays.
 
@@ -64,6 +57,8 @@ The superseded records below return to `settled` in that same pull request.
 - No gap does now. Both closed 2026-09-24. See F215, the
   amber state seen, and F163, the maintainer's report that the route
   worked.
-- Built on branch 2026-09-18. The retired folder holds 21 files. Two shared blocks, the measurement script and the float header were not in the plan. The retired README names each. Merged 2026-09-18 as 4b0dff1. Reinstate with `git revert -m 1 4b0dff1`.
+- Built on branch 2026-09-18. The retired folder held 21 files. Two shared blocks, the measurement script and the float header were not in the original plan. The retired README names each. Merged 2026-09-18 as 4b0dff1. Reinstate with `git revert -m 1 4b0dff1`.
+- Moved to a branch on 2026-12-03, at main 932a06438f1a18f889fd8df21d1ee6d7ce5d0f29. The owner ruled at 14:32 CST: "approved as an exception for you".
+The same ruling offered "one /archived branch maybe". The session took the branch. The folder is deleted from the tree. The branch holds the same 21 files at the same paths.
 
 **Checks.** `python3 scripts/validate.py`, `python3 scripts/test_skill_code.py`, and `scripts/measure_float.js` by hand.

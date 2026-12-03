@@ -22,7 +22,7 @@ and for each one it:
   The figures are visible without clicking into anything
 
 Purchase orders are reviewed. Execute mode was retired on 2026-09-18. Its
-prose and code sit in `actionable-retired/` at the repo root.
+prose and code live on branch `archive/actionable-retired`.
 
 The dashboard is a snapshot and shows its own age. It warns once the snapshot
 passes 3 hours. A re-run button refreshes it in one click.

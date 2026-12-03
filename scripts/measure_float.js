@@ -216,7 +216,7 @@ async function suite(page, p) {
      "toolbar y=" + (tb ? tb.y.toFixed(0) : "off screen"));
   ck("and the bar stands down once the real header is back", (await disp()) === "none");
 
-  // retired: see actionable-retired/scripts/measure_float.cut.js, review-only-mode
+  // retired: see branch archive/actionable-retired, actionable-retired/scripts/measure_float.cut.js, review-only-mode
   await fr.evaluate(() => { try { localStorage.clear(); } catch (e) {} });
 }
 

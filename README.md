@@ -106,7 +106,7 @@ session start.
 | `procore-open-items-review` | v53 | Filters your Procore open items down to the ones awaiting your workflow response. Those are change risks, subcontractor invoices, commitment change orders and the commitments themselves. Verifies every figure against the attached support. Publishes a verdict per item to a read-only dashboard. | Claude in Chrome, signed in to Procore. The machine on and Chrome open whenever it runs. A workspace folder is recommended for state. Procore has no connector. |
 
 Purchase orders are reviewed. Execute mode was retired on 2026-09-18. Its
-prose and code sit in `actionable-retired/` at the repo root.
+prose and code live on branch `archive/actionable-retired`.
 
 The workspace folder is recommended, not required. A run without one works.
 See F76, folderless runs work.

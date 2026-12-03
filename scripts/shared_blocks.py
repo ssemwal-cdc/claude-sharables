@@ -304,7 +304,7 @@ def check_verdict_vocabulary():
     return problems
 
 
-# retired: see actionable-retired/scripts/shared_blocks.cut.py, review-only-mode
+# retired: see branch archive/actionable-retired, actionable-retired/scripts/shared_blocks.cut.py, review-only-mode
 def check_capability_verdicts():
     """A capability table may only name verdicts its own publish script can emit.
 
@@ -348,7 +348,7 @@ def check_capability_verdicts():
     return problems
 
 
-# retired: see actionable-retired/scripts/shared_blocks.cut.py, review-only-mode
+# retired: see branch archive/actionable-retired, actionable-retired/scripts/shared_blocks.cut.py, review-only-mode
 def check_onboarding_page():
     """docs/onboarding.html is served verbatim by GitHub Pages, so its structure is load-bearing.
 
@@ -718,7 +718,7 @@ def collect_problems(sync=False):
     problems += check_verdict_vocabulary()
     problems += check_check_registry()
     problems += check_capability_verdicts()
-    # retired: see actionable-retired/scripts/shared_blocks.cut.py, review-only-mode
+    # retired: see branch archive/actionable-retired, actionable-retired/scripts/shared_blocks.cut.py, review-only-mode
     problems += check_onboarding_page()
     results = check_asset_pins()
     problems += [m for st, m in results if st == "fail"]
@@ -726,7 +726,7 @@ def collect_problems(sync=False):
     notes = [m for st, m in results if st == "unknown" or "unpinned" in m]
     return problems, synced, seen, pins, notes
 
-# retired: see actionable-retired/scripts/shared_blocks.cut.py, review-only-mode
+# retired: see branch archive/actionable-retired, actionable-retired/scripts/shared_blocks.cut.py, review-only-mode
 def orphan_canonicals(seen):
     if not os.path.isdir(SHARED):
         return []

@@ -19,7 +19,7 @@ Process-only ruling.
 
 **Follow-on rulings, 2026-10-15, process-only.**
 
-- Simplified Technical English covers every Markdown file in the repo, `actionable-retired/` included.
+- Simplified Technical English covers every Markdown file in the repo.
 - Every record slug is 32 characters or fewer. The slug length check (`check_slug_length`) enforces it.
 - The 50 long-named numbered records were deleted and added again as pending records. The stamp keeps a numbered record's key, so a rename is not allowed. Each old number is retired.
 

@@ -406,11 +406,11 @@ if shared_blocks is not None:
         )
 
 # ------------------------------------------------------- records, index, prose
-# actionable-retired/ needs no skip entry. Every scanner below is allow-listed by
+# Every scanner below is allow-listed by
 # path: the record and prose checks read CLAUDE.md, README.md, plugins/*/README.md,
 # plugins/*/skills/**, decisions/, findings/ and gaps/, and shared_blocks walks
-# plugins/ only. Nothing walks the repo root, so the retired folder is out of scope
-# by construction. See review-only-mode, execute mode retired out of the plugins.
+# plugins/ only. Nothing walks the repo root. The retired execute-mode files live on
+# branch archive/actionable-retired. See review-only-mode.
 # The global mandate says a file is the fallback, not the enforcement. So the prose
 # rules are checks too: every record carries its frontmatter, every citation resolves
 # and carries a gloss, each _index.md matches the frontmatter it is generated from,

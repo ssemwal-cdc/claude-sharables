@@ -665,7 +665,7 @@ Six outcomes.
 | `icr` | accepted cost, meaning Cost: Compass Accepted or Approved Customer Cost | `pc.icr-impact-support-tie`, Cost Impact against the proposal total |
 | `icr`, Customer Change Risk | Cost Impact, which that tool never fills | `pc.icr-proposal-tie`, the accepted cost against the signed support |
 | `com` | `line_items[]` absent while `grand_total` is present | `pc.com-support-tie` |
-| `inv` | `previous_requisition_id` absent while previous certificates are non-zero | `pc.inv-support-tie` |
+| `inv` | `previous_requisition_id` absent while previous certificates are non-zero | `pc.inv-sequence` |
 | `cco` | one line with no PCI, the rest tying | `pc.cco-pci-tie` |
 - **skipped** means that the item is not ready for review. **It is not approved, not rejected, and not a criticism.**
 - A `skipped` covers no attachment, support that could not be read, or a record missing the needed figures. For a commitment that is fields the payload never held. For a change risk it is a blank or unmapped accepted cost. This is a deliberate third state. An item with nothing to check against must not be given a verdict. Checks 7 and 8 can give `tied` or `vendor-tied`.

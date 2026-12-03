@@ -24,12 +24,12 @@ Reinstatement has to stay cheap, and readable without digging through history.
 The cut files first sat in a folder at the repo root. They moved to a branch on 2026-12-03.
 A branch keeps the files readable and diffable. It adds no folder to the tree.
 The shared layout decision, claude-settings decision one-layout-every-repo, says a repo has no history folder.
-Nothing on the branch installs or ships. The validator never reads it.
+Nothing in the folder on the branch installs or ships. The validator never reads that folder.
 Each cut-site comment in the live files names the branch and the cut file. Those paths resolve on the branch, not in this tree.
 
 The three things a revert cannot fix are the reasons for the three guard rules below.
 
-**Reinstatement recipe.** Two paths. Every command here only reads.
+**Reinstatement recipe.** Two paths. The `git show` and `git ls-tree` commands only read. The `git fetch` commands write refs: `git fetch origin` updates the remote-tracking refs, and `git fetch origin --tags` writes tags. `git revert` writes a commit. Pasting a chunk back writes a live file.
 By hand: fetch with `git fetch origin`, then read the map with `git show origin/archive/actionable-retired:actionable-retired/README.md`.
 List the cut files with `git ls-tree -r --name-only origin/archive/actionable-retired -- actionable-retired`.
 Read one with `git show origin/archive/actionable-retired:actionable-retired/_shared/dash-render-tail.cut.block`.

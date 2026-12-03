@@ -531,7 +531,7 @@ ATTR = re.compile(r"""([\w:-]+)\s*(?:=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?""
 
 def _scan(text):
     """Yield ("tag", name, attrs span, attrs dict) for each <script> and <link>, and
-    ("body", name, text) for each inline <script> or <style> body. Comments are skipped."""
+    ("body", name, text, span) for each inline <script> or <style> body. Comments are skipped."""
     pos = 0
     while True:
         m = TAG.search(text, pos)
@@ -547,10 +547,11 @@ def _scan(text):
             yield "tag", name, m.span("a"), attrs
         if name != "link":
             end = re.compile(r"</%s\s*>" % name, re.I).search(text, pos)
-            body = text[pos:end.start() if end else len(text)]
+            start, stop = pos, (end.start() if end else len(text))
+            body = text[start:stop]
             pos = end.end() if end else len(text)
             if body.strip():
-                yield "body", name, body
+                yield "body", name, body, (start, stop)
 
 
 def _git(root, *args):
@@ -624,6 +625,45 @@ def _tag_url(name, attrs):
     return attrs.get("src" if name == "script" else "href")
 
 
+# A shell loads dashboard.js by code, because a script tag written in the page never runs in the
+# chat widget (F217) and one added by code does. The loader body makes the element, sets src,
+# integrity and crossOrigin as properties, and attaches it. No tag exists to read, so this body
+# is the only place the integrity check can happen: it is held to the same rules as a tag.
+LOADER = re.compile(r"""createElement\(\s*["']script["']\s*\)""")
+_ASSIGN = r"""\.%s\s*=(?!=)"""
+_LITERAL = r"""\.%s\s*=\s*(["'])(?P<v>[^"'\n]*)\1"""
+LOADER_SRC, LOADER_SRC_ANY = re.compile(_LITERAL % "src"), re.compile(_ASSIGN % "src")
+LOADER_SRI, LOADER_CO = re.compile(_LITERAL % "integrity"), re.compile(_LITERAL % "crossOrigin")
+
+
+def _loader_parts(body):
+    """None when this inline script body creates no script element. Otherwise (srcs, sris, anon,
+    loose): each src and integrity string literal as (value, span in body), the count of crossOrigin
+    = "anonymous" assignments, and loose, true when a src is assigned from something other than a
+    string literal. A loose src cannot be checked, so it is refused."""
+    if not LOADER.search(body):
+        return None
+    srcs = [(m.group("v"), m.span("v")) for m in LOADER_SRC.finditer(body)]
+    sris = [(m.group("v"), m.span("v")) for m in LOADER_SRI.finditer(body)]
+    anon = sum(m.group("v") == "anonymous" for m in LOADER_CO.finditer(body))
+    return srcs, sris, anon, len(LOADER_SRC_ANY.findall(body)) != len(srcs)
+
+
+def _check_loader(root, where, parts, own):
+    """[(state, message)] for a loader body's src literals. Each is checked as a pinned tag is: its
+    integrity must be the sha384 of the blob at the pin, and every src needs crossOrigin
+    "anonymous". Several srcs in one body share the body's integrity values."""
+    srcs, sris, anon, loose = parts
+    if loose or not srcs:
+        return [("fail", "%s: a script created by code must set src to a pinned URL written as a "
+                         "string, so the check can read it" % where)]
+    attrs = {"integrity": " ".join(v for v, _ in sris), "crossorigin": "anonymous" if anon >= len(srcs) else ""}
+    out = []
+    for url, _span in srcs:
+        out += _check_url(root, where, url, "script", attrs, own)
+    return out
+
+
 def check_asset_pins(root=REPO):
     """[(state, message)] over plugins/*/skills/*/assets. In an .html shell every script src, link href,
     CSS @import and CDN URL string must be the pinned form or the placeholder form. In a .css or .js
@@ -650,8 +690,14 @@ def check_asset_pins(root=REPO):
             if name == "style":  # an @import loads CSS with no integrity check, so it is refused even when pinned
                 results += [("fail", "%s inline <style>: @import of %r is refused; load CSS with a pinned <link>"
                                      % (rel, u)) for u in CSS_IMPORT.findall(rest[0]) if not u.startswith("data:")]
+            handled = set()
+            parts = _loader_parts(rest[0]) if name == "script" else None
+            if parts:
+                results += _check_loader(root, "%s inline <script>" % rel, parts, own)
+                handled = {u for u, _ in parts[0]}
             for u in (m.group(0) for m in CDN_URL.finditer(rest[0])):
-                results += _check_url(root, "%s inline <%s>" % (rel, name), u, own=own)
+                if u not in handled:
+                    results += _check_url(root, "%s inline <%s>" % (rel, name), u, own=own)
     return results
 
 
@@ -677,6 +723,24 @@ def pin_templates(sha, root=REPO):
             text = fh.read()
         edits = []
         for kind, name, *rest in _scan(text):
+            parts = _loader_parts(rest[0]) if kind == "body" and name == "script" else None
+            if parts:
+                # A loader body: write the commit into its one src URL and the blob's sha384 into
+                # its one integrity string. crossOrigin is the code's own line; the check reads it.
+                where, (srcs, sris, _anon, loose) = os.path.relpath(path, root), parts
+                if loose or len(srcs) != 1 or len(sris) != 1:
+                    skipped.append("%s loader: needs one src string and one integrity string" % where)
+                    continue
+                pm = PIN_URL.match(srcs[0][0])
+                rc, blob = _git(root, "cat-file", "blob", "%s:%s" % (sha, urllib.parse.unquote(pm.group("path")))) if pm else (1, b"")
+                if not pm or rc != 0:
+                    skipped.append("%s loader: %r is not a pinned URL at %s" % (where, srcs[0][0], sha))
+                    continue
+                at = rest[1][0]
+                new_url = srcs[0][0].replace("@" + pm.group("sha") + "/", "@" + sha + "/", 1)
+                edits += sorted([((at + srcs[0][1][0], at + srcs[0][1][1]), new_url),
+                                 ((at + sris[0][1][0], at + sris[0][1][1]), _sri(blob))])
+                continue
             url = _tag_url(name, rest[1]) if kind == "tag" else None
             if not url or url.startswith("data:"):
                 continue

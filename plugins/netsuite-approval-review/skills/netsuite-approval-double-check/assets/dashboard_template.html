@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>NetSuite approval queue</title>
-<!-- layout template v21 - do not regenerate by hand; publish_dashboard.py injects the data block and fills the two data-dash asset tags -->
+<!-- layout template v22 - do not regenerate by hand; publish_dashboard.py injects the data block and fills the data-dash stylesheet link and the script loader -->
 <!-- Bump this marker whenever this file changes; publish_dashboard.py compares it and warns on a stale workspace copy. scripts/test_skill_code.py fails if the two disagree. -->
 <script>
 //__SHARED:dash-guard__
@@ -12,10 +12,13 @@
 // and did the dashboard code load and draw (dashboard.js sets window.__dashOK as its last line,
 // after it finds the stylesheet's --dash-css property).
 // The widget host runs scripts once the page has loaded (readyState "complete"), so
-// DOMContentLoaded never fires there and the CDN tags may still be loading. Each CDN tag calls
-// __dashSettle from its own load or error event. A tag that fails settles the guard at once,
-// even before the guard has started. The 8 s timeout covers a tag that never reports.
-// With no CDN tag (the default publish) nothing reports, so a short timeout lets the inline
+// DOMContentLoaded never fires there and the CDN loads may still be running. Each CDN load calls
+// __dashSettle from its own load or error event: the stylesheet link writes the call, and the
+// shell's loader script sets it on the dashboard script it creates by code (a written script
+// tag never runs in the widget). The loader adds its element to the [data-dash] set before any
+// event can fire. A load that fails settles the guard at once, even before the guard has
+// started. The 8 s timeout covers a load that never reports.
+// With no CDN load (the default publish) nothing reports, so a short timeout lets the inline
 // scripts run first.
 // __dashOK is a property with a setter, so code that lands after the banner went up takes the
 // banner down at the moment it sets the flag, with no polling.
@@ -127,7 +130,16 @@ if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",
 <script>
 var REVIEW=/*__REVIEW_DATA__*/{"lastRun":"","items":[]}/*__END__*/;
 </script>
-<script data-dash="js" src="https://cdn.jsdelivr.net/gh/ssemwal-cdc/claude-sharables@1a1e32293d8d8a5bcf619ae89e04c57401b45cd4/plugins/netsuite-approval-review/skills/netsuite-approval-double-check/assets/dashboard.js" integrity="sha384-kFdbsklNir4eR278ky6R00WS3DugnBSAb/bq0gEoY286GRctxAwABcmYIchuVFnm" crossorigin="anonymous" onload="__dashSettle()" onerror="__dashSettle(1)"></script>
+<script id="dash-loader">
+(function(){var s=document.createElement("script");
+s.src="https://cdn.jsdelivr.net/gh/ssemwal-cdc/claude-sharables@1a1e32293d8d8a5bcf619ae89e04c57401b45cd4/plugins/netsuite-approval-review/skills/netsuite-approval-double-check/assets/dashboard.js";
+s.integrity="sha384-kFdbsklNir4eR278ky6R00WS3DugnBSAb/bq0gEoY286GRctxAwABcmYIchuVFnm";
+s.crossOrigin="anonymous";
+s.setAttribute("data-dash","js");
+s.onload=function(){window.__dashSettle()};
+s.onerror=function(){window.__dashSettle(1)};
+document.head.appendChild(s)})();
+</script>
 <div id="__complete" hidden></div>
 </body>
 </html>

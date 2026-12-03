@@ -291,14 +291,14 @@ function pwtog(id,btn){var t=document.getElementById("pw"+id);if(!t)return;
   var open=t.className.indexOf("open")>=0;
   t.className=open?"txt":"txt open";btn.textContent=open?"more":"less"}
 function tog(id,btn){var d=document.getElementById("det"+id);var open=d.style.display==="block";d.style.display=open?"none":"block";btn.textContent=open?"Show detail":"Hide detail"}
-// retired: see actionable-retired/netsuite-approval-review/dashboard_template.cut.html, review-only-mode
+// retired: see branch archive/actionable-retired, actionable-retired/netsuite-approval-review/dashboard_template.cut.html, review-only-mode
 function fullDetail(k){var it=null;
   for(var i=0;i<REVIEW.items.length;i++){var x=REVIEW.items[i];if((x.key!=null?x.key:x.id)==k){it=x;break}}
   if(it)say("Show me the full detail text for NetSuite "+it.type+" "+it.doc+" (id "+it.id+") exactly as it is written in the review log. Read-only: quote it and change nothing.")}
 function sendRun(){say("Run my NetSuite approval check now")}
 function say(t){if(window.sendPrompt)window.sendPrompt(t)}
 
-// retired: see actionable-retired/netsuite-approval-review/dashboard_template.cut.html, review-only-mode
+// retired: see branch archive/actionable-retired, actionable-retired/netsuite-approval-review/dashboard_template.cut.html, review-only-mode
 //__SHARED:dash-band-track__
 // ---- the host's visible band, and the floating header that rides it ---------------------
 // This frame does not scroll. It is sized to its own content and the HOST page scrolls, so
@@ -391,7 +391,7 @@ function toFilters(){
 // before a glance: where you are in the filter, and one press back to the real controls. The
 // whole bar is aria-hidden with tabindex="-1" throughout, because it duplicates controls that
 // are already in the page and a screen reader gains nothing from meeting them twice.
-// It once mirrored the execute button too - retired, see actionable-retired/_shared/
+// It once mirrored the execute button too - retired, see branch archive/actionable-retired, actionable-retired/_shared/
 // dash-header-mirror.block, review-only-mode.
 function floatPaint(){
   var fh=document.getElementById("floathdr");
@@ -413,7 +413,7 @@ if(window.ResizeObserver){
 } else { bandBuild(); }
 //__END_SHARED:dash-band-track__
 //__SHARED:dash-render-tail__
-// retired: see actionable-retired/_shared/dash-render-tail.cut.block, review-only-mode
+// retired: see branch archive/actionable-retired, actionable-retired/_shared/dash-render-tail.cut.block, review-only-mode
 render();
 // The tick ages the freshness line and flips the Snapshot pill. It must NEVER call
 // render(), which rebuilds #rows from scratch: that silently collapsed every expanded

@@ -364,7 +364,7 @@ def main():
         print("WARNING: no head/facts for: " + ", ".join(thin) +
               " - these rows will render thin", file=sys.stderr)
 
-# retired: see actionable-retired/procore-open-items-review/publish_dashboard.cut.py, review-only-mode
+# retired: see branch archive/actionable-retired, actionable-retired/procore-open-items-review/publish_dashboard.cut.py, review-only-mode
 
     cap_details(items)
 

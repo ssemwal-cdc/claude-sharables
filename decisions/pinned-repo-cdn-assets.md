@@ -27,7 +27,7 @@ The pin only resolves while the repo is public and keeps its name and account. S
 
 Owner ruling, 2026-10-21. The probe in F216, the widget runs scripts late, showed a pinned script loads when code adds it.
 
-Owner ruling, 2026-12-03 12:38 CST: "keep the `--cdn` path and repair it".
+Owner ruling, 2026-12-03 12:38 CST (feedback fb-1238-1): the option was "Keep and repair it" and the owner replied "approve".
 
 **Status.** Built and pinned. Off by default. Not yet seen in the real widget.
 
@@ -67,6 +67,8 @@ Owner ruling, 2026-12-03 12:38 CST: "keep the `--cdn` path and repair it".
 - The CDN host check is a four-host denylist: the four hosts named in the refusals above.
 - The loader check reads `src`, `integrity` and `crossOrigin` set as properties. A `setAttribute` form is refused.
 - A body that creates several scripts shares its `integrity` strings across them. Each shell creates one.
+- The comment blanker does not parse regex literals. A regex can hide a real comment or invent one. The shipped loader has no regex.
+- The check does not read `createElementNS`, `document.write` or `import()` bodies as loaders.
 
 **Checks.** `scripts/test_asset_pins.py`, with `check_asset_pins`. `scripts/test_skill_code.py` runs the created script, its banner paths and the default page.
 

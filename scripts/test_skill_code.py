@@ -27,9 +27,8 @@ Covered:
                            are budgeted by whole sheets, include hidden sheets, drop
                            long-digit rows without taking the real row beside them, and
                            read an unevaluated formula as blank, never 0.
-  7. template version   - each publish script's TEMPLATE_VERSION matches the marker
-                           in its sibling template. A mismatch stops the run: non-zero
-                           exit, no page, and a message that the copies are out of date.
+  7. template version   - retired with the run-time refusal: one file cannot mix versions.
+                           Its place is taken by 30-35.
   8. PO identity rules  - the NetSuite SKILL.md resolves a bill's PO from the
                            transaction linkage, not from the typed `custbody3`
                            reference. Guards the exact queries whose absence
@@ -116,6 +115,19 @@ Covered:
  29. Default inline     - a shipped pinned shell, published with no flag, inlines its stylesheet
                            and script: no data-dash tag, no CDN URL, every code line in the page.
                            --inline publishes the same page byte for byte.
+ 30. Lone script      - the shipped publish script is the whole run: copied alone into an
+                           empty folder beside its log, it publishes at an empty and a full-size
+                           queue, default and --cdn. Stale files left beside it are never read.
+ 31. Generated section - scripts/build_page.py writes the page into a section of each shipped
+                           publish script. `shared_blocks.py --check` names a stale section, and
+                           `--sync` rebuilds it. Each script carries exactly one section.
+ 32. Build keeps text  - comment openers inside strings, a multi-line template literal, a lone
+                           quote in text and a regex literal survive the build byte for byte.
+                           A `'''` and a trailing backslash in the sources are refused by name.
+ 33. Shipped limits    - the publish script stays under 2,000 lines, each line under 2,000 chars.
+ 34. Step 0, one file  - Step 0 copies and compares publish_dashboard.py only, and names the
+                           three old files as left behind by an older version.
+ 35. No SHARED marker  - no `__SHARED:` text sits inside the generated section or a page.
 
 Usage:  python3 scripts/test_skill_code.py
 Needs node on PATH for 1-3, 16, 18, 21 and 25; those are skipped with a notice if it is missing.
@@ -132,7 +144,9 @@ failures = []
 
 
 def check(name, ok, detail=""):
-    print(("  PASS  " if ok else "  FAIL  ") + name + (("  - " + str(detail)) if detail and not ok else ""))
+    # A FAIL line starts at column 0: red-run's classifier (hooks/mutate_shared.py) reads only that
+    # shape as an assertion, and an indented FAIL would read as a crash.
+    print(("  PASS  " if ok else "FAIL  ") + name + (("  - " + str(detail)) if detail and not ok else ""))
     if not ok:
         failures.append(name)
 
@@ -683,61 +697,310 @@ def test_commitment_kind():
         shutil.rmtree(d, ignore_errors=True)
 
 
-# ------------------------------------------------------- 7. template version
-def _marker_in(text):
-    m = re.search(r"layout template (v\d+)", text)
-    return m.group(1) if m else None
+# ------------------------------------- 30-35. the one-file publish script and its build
+# Contract the builder implements (owner rulings 2026-11-30 and 2026-12-03). Every case here runs
+# the build or the shipped script as a subprocess, so a missing build is a failed check, never an
+# import error.
+#   scripts/build_page.py <assets dir>  reads dashboard_template.html, dashboard.css and dashboard.js
+#     in that folder, and rewrites the section between `#__BUILT:page__` and `#__END_BUILT:page__`
+#     in that folder's publish_dashboard.py. Exit 0 on success.
+#   A refusal exits non-zero, writes no section, and its output names the file and the cause:
+#     `'''` in the content ....... the output holds "'''"
+#     a trailing backslash ....... the output holds "trailing backslash"
+#     the output never holds "Traceback".
+#   The shipped publish script reads no other asset file at run time.
+#   `shared_blocks.py --check` fails on a stale section, and its output names "BUILT:page" and the
+#     script's path. `shared_blocks.py --sync` runs the build after the block sync.
+BUILT_BEGIN = "#__BUILT:page__"
+BUILT_END = "#__END_BUILT:page__"
+BUILD = os.path.join(REPO, "scripts", "build_page.py")
+# Source text a comment scanner must keep whole, and comments it must drop. The template literal's
+# `//` line is the one a whole-line strip eats.
+TRICKY_JS = ('var __t1 = "/* not a comment */ // nor this one";\n'
+             "var __t2 = 'http://h//p';\n"
+             "var __t3 = /^ · | · $/;\n"
+             "var __t4 = `\n"
+             "// a line inside a template literal\n"
+             "/* text inside a literal */`;\n"
+             "var __t5 = '/* no */';/* gone t */ var __t6 = \"data:x;//y /* z */\";\n"
+             "/* gone block */\n"
+             "// gone line\n")
+TRICKY_CSS = ('.__t7{background:url("data:x;//y /* z */")}\n'
+              "/* gone css */\n")
+KEEP = ('var __t1 = "/* not a comment */ // nor this one";', "var __t2 = 'http://h//p';",
+        "var __t3 = /^ · | · $/;", "// a line inside a template literal",
+        "/* text inside a literal */`;",
+        "var __t5 = '/* no */'; var __t6 = \"data:x;//y /* z */\";",
+        '.__t7{background:url("data:x;//y /* z */")}', "<p>Don't</p>")
+GONE = ("/* gone block */", "// gone line", "/* gone t */", "/* gone css */")
+OLD_CODE_FILES = ("dashboard_template.html", "dashboard.css", "dashboard.js")
 
 
-def _marker(path):
-    return _marker_in(open(path, encoding="utf-8").read())
+def _section(text):
+    """The generated section's text, or None when the script carries no section."""
+    b, e = text.find(BUILT_BEGIN), text.find(BUILT_END)
+    return text[b:e] if b >= 0 and e > b else None
 
 
-def _script_version(root):
-    m = re.search(r'TEMPLATE_VERSION\s*=\s*"(v\d+)"', _asset(root, "publish_dashboard.py"))
-    return m.group(1) if m else None
+def _run_build(d):
+    return subprocess.run([sys.executable, "-B", BUILD, d], capture_output=True, text=True,
+                          timeout=120)
 
 
-def _marker_set(version):
-    """A `tpl_edit` for _publish_page: the template's layout marker rewritten to `version`."""
-    return lambda tpl: re.sub(r"layout template v\d+", "layout template " + version, tpl, count=1)
+def _build_copy(d):
+    """Run the build in a temp copy before it publishes, when the copy's script carries a section.
+    A copy with no section publishes from its own bytes, so a control on the old code runs as it
+    always did. A failed build is a failed check, so a stale page cannot pass a control."""
+    with open(os.path.join(d, "publish_dashboard.py"), encoding="utf-8") as f:
+        if BUILT_BEGIN not in f.read():
+            return
+    r = _run_build(d)
+    check("temp copy: the build runs and exits 0", r.returncode == 0,
+          (r.stderr or r.stdout)[-200:])
 
 
-def test_template_version():
-    """The marker exists to make a stale workspace copy legible. A marker nobody
-    bumps is the state this replaced, so the agreement is enforced here.
+def _folder(root, stem, log, names):
+    """A temp folder holding the plugin's files `names` and one log. The caller removes it."""
+    d = tempfile.mkdtemp(dir=_run_folder())
+    for n in names:
+        shutil.copy(os.path.join(root, "assets", n), d)
+    with open(os.path.join(d, stem), "w", encoding="utf-8") as f:
+        json.dump(log, f)
+    return d
 
-    A mismatch stops the run. A publish script beside a template of another version exits
-    non-zero, writes no page and says the copies are out of date, in either direction: an old
-    script with a new template, or a new script with an old one. Matching versions publish, at
-    an empty and a full-size queue. The mismatch used to warn and publish, and a stale copy then
-    shipped CDN pages."""
-    for label, root in (("netsuite", NS), ("procore", PC)):
-        expect = _script_version(root)
-        found = _marker(os.path.join(root, "assets", "dashboard_template.html"))
-        check("%s: publish script declares TEMPLATE_VERSION" % label, expect is not None)
-        check("%s: template carries a version marker" % label, found is not None)
-        check("%s: script and template agree (%s)" % (label, expect),
-              expect is not None and expect == found, "script=%s template=%s" % (expect, found))
 
+def _publish_folder(d, flags=()):
+    """Publish from folder `d` alone. Nothing is copied in, so the run reads only what `d` holds."""
+    out = os.path.join(d, "index.html")
+    if os.path.exists(out):
+        os.remove(out)
+    r = subprocess.run([sys.executable, "-B", os.path.join(d, "publish_dashboard.py")]
+                       + list(flags) + [out], capture_output=True, text=True, timeout=60, cwd=d)
+    html = open(out, encoding="utf-8").read() if os.path.exists(out) else ""
+    return r, html
+
+
+def test_lone_script_publishes():
+    """The shipped script is the whole run. Copied alone into an empty folder beside its log, it
+    publishes the empty and the 62-item log, by default and with --cdn, exit 0. The default page
+    holds the dashboard code."""
     for name, root, stem, full, empty in _shipped_cases():
-        expect = _script_version(root)
-        n = int(expect[1:])
         for size, log in (("empty", empty), ("full", full)):
-            r, html = _publish_page(root, stem, log, flags=())
-            check("%s versions match (%s): publishes, exit 0" % (name, size),
-                  r.returncode == 0 and html != "", (r.stderr or r.stdout)[-200:])
-            for other in ("v%d" % (n - 1), "v%d" % (n + 1)):
-                edit = _marker_set(other)
-                tag = "%s %s, template %s vs script %s" % (name, size, other, expect)
-                shown = _marker_in(edit(_asset(root, "dashboard_template.html")))
-                check(tag + ": the edited template carries the other marker",
-                      shown == other and shown != expect, shown)
-                r, html = _publish_page(root, stem, log, flags=(), tpl_edit=edit)
-                check(tag + ": exits non-zero", r.returncode != 0, "exit %s" % r.returncode)
-                check(tag + ": writes no page", html == "", "%d chars written" % len(html))
-                check(tag + ": says the copies are out of date",
-                      "out of date" in (r.stdout + r.stderr).lower(), (r.stdout + r.stderr)[-200:])
+            d = _folder(root, stem, log, ("publish_dashboard.py",))
+            try:
+                listing = sorted(os.listdir(d))
+                check("%s lone script (%s): the folder holds only the script and its log"
+                      % (name, size), listing == sorted(["publish_dashboard.py", stem]), listing)
+                r, html = _publish_folder(d)
+                check("%s lone script (%s): publishes with no flag, exit 0" % (name, size),
+                      r.returncode == 0 and html != "", (r.stderr or r.stdout)[-200:])
+                check("%s lone script (%s): the page holds the dashboard code" % (name, size),
+                      "function recUrl" in html)
+                r, html = _publish_folder(d, ("--cdn",))
+                check("%s lone script (%s): publishes with --cdn, exit 0" % (name, size),
+                      r.returncode == 0 and html != "", (r.stderr or r.stdout)[-200:])
+            finally:
+                shutil.rmtree(d, ignore_errors=True)
+
+
+def test_lone_script_ignores_stale_siblings():
+    """Files an older version left beside the script are never read. A stale template, stylesheet
+    and script each carry a poison word. The page publishes with exit 0 and holds none of it."""
+    poison = "STALE-POISON-WORD"
+    for name, root, stem, full, empty in _shipped_cases():
+        for size, log in (("empty", empty), ("full", full)):
+            d = _folder(root, stem, log, ("publish_dashboard.py",))
+            try:
+                with open(os.path.join(d, "dashboard_template.html"), "w", encoding="utf-8") as f:
+                    f.write("<!doctype html>\n<p>%s</p>\n" % poison)
+                with open(os.path.join(d, "dashboard.css"), "w", encoding="utf-8") as f:
+                    f.write('.stale{content:"%s"}\n' % poison)
+                with open(os.path.join(d, "dashboard.js"), "w", encoding="utf-8") as f:
+                    f.write('var __stale = "%s";\n' % poison)
+                r, html = _publish_folder(d)
+                check("%s stale siblings (%s): the lone script publishes, exit 0" % (name, size),
+                      r.returncode == 0, (r.stderr or r.stdout)[-200:])
+                check("%s stale siblings (%s): the page is written" % (name, size), html != "")
+                check("%s stale siblings (%s): the page holds none of the poison" % (name, size),
+                      html != "" and poison not in html, poison in html)
+            finally:
+                shutil.rmtree(d, ignore_errors=True)
+
+
+def _repo_copy():
+    """A copy of the parts the checks read, with no git. The caller removes it."""
+    d = tempfile.mkdtemp(dir=_run_folder())
+    for part in ("scripts", "plugins", "docs"):
+        shutil.copytree(os.path.join(REPO, part), os.path.join(d, part),
+                        ignore=shutil.ignore_patterns("__pycache__"))
+    return d
+
+
+def _check_run(d):
+    r = subprocess.run([sys.executable, "-B", os.path.join(d, "scripts", "shared_blocks.py"),
+                        "--check"], capture_output=True, text=True, timeout=120, cwd=d)
+    return r.stdout + r.stderr
+
+
+def test_generated_section_is_current():
+    """A section that no longer matches its sources fails --check, and the output names it.
+    Controls: an unedited copy names no section, and so does an edited copy after --sync, which runs
+    the build. Both shipped sections are edited in one copy, so one check run names both. The copy
+    has no git, so its pins fail for their own reason. Only the named section is read here, never
+    the exit code."""
+    d = _repo_copy()
+    try:
+        out = _check_run(d)
+        check("section: an unedited copy names no generated section", "BUILT:page" not in out,
+              out[-200:])
+        for name, root, *_ in _shipped_cases():
+            css = os.path.join(d, os.path.relpath(root, REPO), "assets", "dashboard.css")
+            with open(css, encoding="utf-8") as f:
+                text = f.read()
+            with open(css, "w", encoding="utf-8") as f:
+                f.write(text.replace("{", "{ ", 1))
+        out = _check_run(d)
+        for name, root, *_ in _shipped_cases():
+            script = os.path.join(os.path.relpath(root, REPO), "assets", "publish_dashboard.py")
+            check("%s section: a one-byte css edit fails --check and names its section" % name,
+                  "BUILT:page" in out and script.replace(os.sep, "/") in out.replace(os.sep, "/"),
+                  out[-300:])
+        subprocess.run([sys.executable, "-B", os.path.join(d, "scripts", "shared_blocks.py"),
+                        "--sync"], capture_output=True, text=True, timeout=120, cwd=d)
+        out = _check_run(d)
+        check("section: after --sync the copy names no generated section", "BUILT:page" not in out,
+              out[-300:])
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def test_each_shipped_script_has_one_section():
+    """Each shipped publish script carries exactly one built section. With none, the build checks
+    above would have no subject and pass by skipping."""
+    for name, root, *_ in _shipped_cases():
+        text = _asset(root, "publish_dashboard.py")
+        check("%s script: exactly one %s" % (name, BUILT_BEGIN), text.count(BUILT_BEGIN) == 1,
+              text.count(BUILT_BEGIN))
+        check("%s script: exactly one %s" % (name, BUILT_END), text.count(BUILT_END) == 1,
+              text.count(BUILT_END))
+
+
+def test_build_keeps_strings_and_refuses_unsafe_sources():
+    """The build keeps every string a comment scanner must leave alone, byte for byte. It refuses,
+    by name, a `'''` and a trailing backslash in its sources, which it cannot embed safely. Run at
+    the empty queue: the page's text does not depend on the log."""
+    triple = 'var __q = "' + "'" * 3 + '";\n'
+    for name, root, stem, full, empty in _shipped_cases():
+        d = _folder(root, stem, empty, ASSET_FILES)
+        try:
+            tpl = _asset(root, "dashboard_template.html")
+            check("%s build: the template has a </body> to hold the apostrophe case" % name,
+                  "</body>" in tpl)
+            with open(os.path.join(d, "dashboard_template.html"), "w", encoding="utf-8") as f:
+                f.write(tpl.replace("</body>", "<p>Don't</p>\n</body>", 1))
+            with open(os.path.join(d, "dashboard.js"), "w", encoding="utf-8") as f:
+                f.write(_asset(root, "dashboard.js") + TRICKY_JS)
+            with open(os.path.join(d, "dashboard.css"), "w", encoding="utf-8") as f:
+                f.write(_asset(root, "dashboard.css") + TRICKY_CSS)
+            r = _run_build(d)
+            check("%s build: sources that hold the tricky text build, exit 0" % name,
+                  r.returncode == 0, (r.stderr or r.stdout)[-200:])
+            r, html = _publish_folder(d)
+            check("%s build: the page publishes" % name, r.returncode == 0 and html != "",
+                  (r.stderr or r.stdout)[-200:])
+            for want in KEEP:
+                check("%s build: %r survives byte for byte" % (name, want), want in html)
+            for gone in GONE:
+                check("%s build: %r is stripped" % (name, gone), gone not in html)
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+
+        orig = _section(_asset(root, "publish_dashboard.py"))
+        for label, file, body, cause in (
+                ("triple quote", "dashboard.js", _asset(root, "dashboard.js") + triple, "'''"),
+                ("trailing backslash", "dashboard.css",
+                 _asset(root, "dashboard.css").rstrip("\n") + "\\", "trailing backslash")):
+            d = _folder(root, stem, empty, ASSET_FILES)
+            try:
+                with open(os.path.join(d, file), "w", encoding="utf-8") as f:
+                    f.write(body)
+                r = _run_build(d)
+                out = r.stdout + r.stderr
+                check("%s build refuses a %s by name: exit non-zero, output names %s and the cause"
+                      % (name, label, file), r.returncode != 0 and file in out and cause in out,
+                      out[-300:])
+                check("%s build: the %s refusal is a named cause, not a traceback" % (name, label),
+                      "Traceback" not in out, out[-300:])
+                after = _section(open(os.path.join(d, "publish_dashboard.py"),
+                                      encoding="utf-8").read())
+                check("%s build: the %s refusal writes no new section" % (name, label),
+                      orig is not None and after == orig, "section changed or missing")
+            finally:
+                shutil.rmtree(d, ignore_errors=True)
+
+
+def test_shipped_script_fits_one_read():
+    """The shipped publish script stays under 2,000 lines, and each line under 2,000 characters, so
+    one default file read holds all of it. The section scope is checked first. The old script is
+    already short, so its line limits hold there; the claim's red comes from the post-build mutants."""
+    for name, root, *_ in _shipped_cases():
+        text = _asset(root, "publish_dashboard.py")
+        check("%s script: carries its built section" % name, _section(text) is not None)
+        lines = text.split("\n")
+        check("%s script: under 2,000 lines" % name, len(lines) < 2000, "%d lines" % len(lines))
+        check("%s script: no line over 2,000 characters" % name,
+              max(len(l) for l in lines) < 2000, "longest %d" % max(len(l) for l in lines))
+
+
+def _step0_parts(path):
+    """(Step 0 text, its fenced commands, the prose around them) of a SKILL.md."""
+    txt = open(path, encoding="utf-8").read()
+    step0 = txt.split("## Step 0")[1].split("## Step 1")[0] if "## Step 0" in txt else ""
+    code = "\n".join(re.findall(r"```[a-z]*\n(.*?)```", step0, re.S))
+    prose = re.sub(r"```[a-z]*\n.*?```", "", step0, flags=re.S)
+    return step0, code, prose
+
+
+def test_step0_copies_one_file():
+    """Step 0 copies and compares one file, publish_dashboard.py, because the script is the whole run.
+    The three files an older version left behind are named as such. No Step 0 command reads, copies
+    or deletes them: nothing reads them, and nothing deletes them (D52, D72)."""
+    for name, root in (("netsuite", NS), ("procore", PC)):
+        step0, code, prose = _step0_parts(os.path.join(root, "SKILL.md"))
+        check("%s Step 0: the section is there" % name, bool(step0))
+        lines = code.splitlines()
+        cps = [l for l in lines if re.match(r"\s*cp\s", l)]
+        cmps = [l for l in lines if re.match(r"\s*cmp\s", l)]
+        check("%s Step 0: one cp, and it copies publish_dashboard.py" % name,
+              len(cps) == 1 and "publish_dashboard.py" in cps[0], "%d cp line(s)" % len(cps))
+        check("%s Step 0: one cmp, and it compares publish_dashboard.py" % name,
+              len(cmps) == 1 and "publish_dashboard.py" in cmps[0], "%d cmp line(s)" % len(cmps))
+        named = [f for f in OLD_CODE_FILES if f in code]
+        check("%s Step 0: no command reads, copies or deletes an old file" % name,
+              not named, named)
+        check("%s Step 0: no read-back of the layout marker" % name,
+              "layout template" not in code, "layout template in a command")
+        missing = [f for f in OLD_CODE_FILES if f not in prose]
+        check("%s Step 0: names each old file in its prose" % name, not missing, missing)
+        check("%s Step 0: says an older version left the old files" % name,
+              re.search(r"\bolder\b", prose) is not None)
+        check("%s Step 0: says nothing reads them and nothing deletes them" % name,
+              re.search(r"nothing\s+reads", prose) is not None
+              and re.search(r"nothing\s+deletes", prose) is not None)
+
+
+def test_generated_section_holds_no_shared_marker():
+    """No `SHARED:` text sits inside the generated section, and the page the script publishes
+    carries none. The section check runs only once the section is present, so it has a subject."""
+    for name, root, stem, full, empty in _shipped_cases():
+        sec = _section(_asset(root, "publish_dashboard.py"))
+        check("%s section: present, so the marker check has a subject" % name, sec is not None)
+        if sec is not None:
+            check("%s section: no SHARED: marker inside it" % name, "SHARED:" not in sec,
+                  sec[sec.find("SHARED:") - 40:sec.find("SHARED:") + 40])
+        r, html = _publish_page(root, stem, empty, flags=())
+        check("%s section: the published page carries no SHARED: marker" % name,
+              r.returncode == 0 and "SHARED:" not in html, (r.stderr or r.stdout)[-200:])
 
 
 def test_step0_write_states():
@@ -1129,8 +1392,9 @@ def test_custom_tool_subtype():
               r2.returncode == 0 and all(items[k]["toolId"] == "88" for k in items),
               {k: items[k]["toolId"] for k in items})
 
-        # The template must read the item's tool id, not only the config-level floor.
-        js = open(os.path.join(d, "dashboard.js"), encoding="utf-8").read()
+        # The published page must read the item's tool id, not only the config-level floor. The
+        # code is read from the page itself, the bytes a reader gets.
+        js = open(out_html, encoding="utf-8").read()
         rec = js[js.index("function recUrl"):]
         rec = rec[:rec.index("\n}")]
         check("subtype: recUrl prefers the item's own tool id", "it.toolId" in rec)
@@ -1418,16 +1682,19 @@ def _ns_rows(rows_html):
 
 
 def _render_ns_items(items, view_sort="verdict"):
-    """Inject `items` into the NetSuite shell's data block (the same shape publish writes), inline
-    the stylesheet and script the way publish does, then run the page's own code through
+    """Publish the NetSuite page with no items, so the shipped script inlines the code, then put
+    `items` in its data block (the same shape publish writes) and run the page's own code through
     _render_page under the saved sort."""
-    tpl = _asset(NS, "dashboard_template.html")
-    a = tpl.index("/*__REVIEW_DATA__*/") + len("/*__REVIEW_DATA__*/")
-    b = tpl.index("/*__END__*/")
+    rc, out, err, text = _nsrp_publish({})
+    if rc != 0:
+        check("netsuite render: the shipped script publishes an empty log", False,
+              (err or out)[-200:])
+        return {}, []
+    a = text.index("/*__REVIEW_DATA__*/") + len("/*__REVIEW_DATA__*/")
+    b = text.index("/*__END__*/")
     payload = {"lastRun": "2026-10-12 09:00", "lastRunISO": "",
                "config": {"account": "1"}, "items": items}
-    text = _load_publish(NS, "ns_render").fill_assets(
-        tpl[:a] + json.dumps(payload) + tpl[b:], True)
+    text = text[:a] + json.dumps(payload) + text[b:]
     d = tempfile.mkdtemp()
     try:
         page = os.path.join(d, "index.html")
@@ -1836,6 +2103,7 @@ def _nsrp_publish(items, tpl_edit=None):
             tp = os.path.join(d, "dashboard_template.html")
             edited = tpl_edit(open(tp, encoding="utf-8").read())
             open(tp, "w", encoding="utf-8").write(edited)
+            _build_copy(d)
         json.dump({"lastCompletedRun": "2026-08-20", "lastRunTime": "2026-08-20 09:00",
                    "config": {"account": "1"}, "items": items},
                   open(os.path.join(d, "_netsuite_review_log.json"), "w"))
@@ -1937,28 +2205,6 @@ def test_field_run():
         check("field run: thin head/facts warning does not name a skipped item",
               not any("#SKP" in l for l in thin), thin)
 
-        # 1b. version check still reads the source template (marker is stripped from output):
-        # a stale source refuses and names the version it read, never "unversioned"
-        t = open(tpl, encoding="utf-8").read()
-        open(tpl, "w", encoding="utf-8").write(
-            re.sub(r"layout template v\d+", "layout template v0", t, count=1))
-        if os.path.exists(out):
-            os.remove(out)
-        r2 = subprocess.run([sys.executable, "-B", os.path.join(d, "publish_dashboard.py"), out],
-                            capture_output=True, text=True, timeout=60)
-        msg2 = r2.stderr + r2.stdout
-        check("field run: stale source template exits non-zero",
-              r2.returncode != 0, "exit %s" % r2.returncode)
-        check("field run: stale source template writes no page", not os.path.exists(out))
-        check("field run: stale refusal says the copies are out of date",
-              "out of date" in msg2, msg2[-200:])
-        check("field run: stale refusal reads v0 from the source, not unversioned",
-              "template is v0" in msg2, msg2[-200:])
-        open(tpl, "w", encoding="utf-8").write(t)
-        r3 = subprocess.run([sys.executable, "-B", os.path.join(d, "publish_dashboard.py"), out],
-                            capture_output=True, text=True, timeout=60)
-        check("field run: current source template does not warn",
-              "dashboard template is" not in r3.stderr + r3.stdout, r3.stderr[-200:])
     finally:
         shutil.rmtree(d, ignore_errors=True)
 
@@ -1984,17 +2230,6 @@ def test_netsuite_published_page_is_stripped():
     check("netsuite strip: __complete marker intact", 'id="__complete"' in html)
     check("netsuite strip: integrity guard code intact",
           'getElementById("__complete")' in html)
-    # The version check must read the SOURCE template (its marker is an HTML comment).
-    rc, out, err, html = _nsrp_publish(
-        {"7": _nsrp_bill()},
-        lambda t: re.sub(r"layout template v\d+", "layout template v0", t, count=1))
-    check("netsuite strip: stale template exits non-zero", rc != 0, "exit %s" % rc)
-    check("netsuite strip: stale refusal writes no page", html == "")
-    check("netsuite strip: stale refusal says the copies are out of date",
-          "out of date" in (out + err), (out + err)[-200:])
-    check("netsuite strip: stale refusal reads v0 before stripping, not unversioned",
-          "template is v0" in (out + err), (out + err)[-200:])
-
 
 def test_netsuite_blank_id_no_link():
     """A blank id must not build `...transaction.nl?id=` (a link to nothing) and the
@@ -2069,6 +2304,7 @@ def test_stripped_js_parses():
             if mutate:
                 tp = os.path.join(d, target)
                 open(tp, "w", encoding="utf-8").write(mutate(open(tp, encoding="utf-8").read()))
+                _build_copy(d)
             json.dump(log, open(os.path.join(d, stem), "w"))
             out = os.path.join(d, "index.html")
             r = subprocess.run([sys.executable, "-B", os.path.join(d, "publish_dashboard.py"),
@@ -2646,6 +2882,7 @@ def _publish_page(root, stem, log, flags=("--inline",), tpl_edit=None):
                 edited = tpl_edit(f.read())
             with open(tp, "w", encoding="utf-8") as f:
                 f.write(edited)
+            _build_copy(d)
         with open(os.path.join(d, stem), "w", encoding="utf-8") as f:
             json.dump(log, f)
         out = os.path.join(d, "index.html")
@@ -3057,19 +3294,8 @@ def test_pinned_shell_publishes_cdn_tags():
 
 
 def test_published_page_has_no_comments():
-    """The built page carries no comment but the two data sentinels, and stripping never
-    touches a string."""
-    for name, root, tag in (("procore", PC, "pc"), ("netsuite", NS, "ns")):
-        mod = _load_publish(root, tag)
-        tricky = ('a{background:url("data:x;//y /* z */")}\n/* c */\n'
-                  'var s=\'/* no */\';/* t */ var q="http://h//p";\n<p>Don\'t</p>\n'
-                  + mod.S + '{}' + mod.E + '\n')
-        out = mod.strip_comments(tricky)
-        want = ('a{background:url("data:x;//y /* z */")}\n'
-                'var s=\'/* no */\'; var q="http://h//p";\n<p>Don\'t</p>\n'
-                + mod.S + '{}' + mod.E + '\n')
-        check("%s strip: strings survive, comments go, sentinels stay" % name, out == want,
-              repr(out))
+    """The published page carries no comment but the two data sentinels. What the strip keeps
+    inside a string is checked by test_build_keeps_strings_and_refuses_unsafe_sources."""
     for name, root, log, stem in (("procore", PC, _big_procore_log(), "_procore_review_log.json"),
                                   ("netsuite", NS, _big_netsuite_log(), "_netsuite_review_log.json")):
         r, html = _publish_page(root, stem, log)
@@ -3251,7 +3477,14 @@ def main():
     if shutil.which("node"):
         test_stripped_js_parses()
     test_render_fits_one_read()
-    test_template_version()
+    test_each_shipped_script_has_one_section()
+    test_lone_script_publishes()
+    test_lone_script_ignores_stale_siblings()
+    test_generated_section_is_current()
+    test_build_keeps_strings_and_refuses_unsafe_sources()
+    test_shipped_script_fits_one_read()
+    test_step0_copies_one_file()
+    test_generated_section_holds_no_shared_marker()
     test_netsuite_published_page_is_stripped()
     test_netsuite_blank_id_no_link()
     test_step0_write_states()

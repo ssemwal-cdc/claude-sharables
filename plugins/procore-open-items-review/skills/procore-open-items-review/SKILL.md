@@ -1,9 +1,9 @@
 ---
 name: procore-open-items-review
-description: v54 — Review of the Procore open items actually awaiting your workflow response. Covers internal change risks, subcontractor invoices, commitment change orders, and the purchase order and work order contracts. Published to a live dashboard widget in chat. Trigger on "run my Procore review," "check my open items," or "review my Procore queue". Also trigger on "double check my ICRs", "run the daily Procore check", or any mention of the Procore open items dashboard, items waiting on your response, the dashboard's re-run button, or a request for a fresh snapshot of the queue. Filters the queue to items you can actually action. Verifies the cost figures and pay-application math against the attached support. Publishes a clear, flagged, skipped, tied, or vendor-tied verdict per item. Read-only: no clicking Respond, Approve, Reject, or Revise and Resubmit. Every Procore call is a GET. No response controls on the dashboard. Every verdict is a recommendation. The response stays yours to make in Procore.
+description: v55 — Review of the Procore open items actually awaiting your workflow response. Covers internal change risks, subcontractor invoices, commitment change orders, and the purchase order and work order contracts. Published to a live dashboard widget in chat. Trigger on "run my Procore review," "check my open items," or "review my Procore queue". Also trigger on "double check my ICRs", "run the daily Procore check", or any mention of the Procore open items dashboard, items waiting on your response, the dashboard's re-run button, or a request for a fresh snapshot of the queue. Filters the queue to items you can actually action. Verifies the cost figures and pay-application math against the attached support. Publishes a clear, flagged, skipped, tied, or vendor-tied verdict per item. Read-only: no clicking Respond, Approve, Reject, or Revise and Resubmit. Every Procore call is a GET. No response controls on the dashboard. Every verdict is a recommendation. The response stays yours to make in Procore.
 ---
 # Procore Open Items Review
-**Skill version 54 — 2026-12-03.** This installed file is a snapshot. Report this line when asked for the version. The current number is the Version column of the repo README at github.com/ssemwal-cdc/claude-sharables. That table does not ship with the plugin, so make no local comparison. A higher number there means that this copy is stale. Update or reinstall the plugin. Never add a version field to plugin.json.
+**Skill version 55 — 2026-12-03.** This installed file is a snapshot. Report this line when asked for the version. The current number is the Version column of the repo README at github.com/ssemwal-cdc/claude-sharables. That table does not ship with the plugin, so make no local comparison. A higher number there means that this copy is stale. Update or reinstall the plugin. Never add a version field to plugin.json.
 
 Review every Procore item **waiting on the user's workflow response**. Verify each item's figures against its attached support. Publish a per-item verdict to the dashboard. Output goes to an inline dashboard widget. The final reply in chat is one headline line.
 
@@ -100,11 +100,11 @@ The `chmod` is required, not tidiness. The plugin's installed assets are read-on
 2. **Read, then Write.** Read each asset from `${CLAUDE_PLUGIN_ROOT}/skills/procore-open-items-review/assets/` and write it over the workspace copy byte for byte. Never retype, trim or tidy. Then prove the copy landed. The template carries `/*__REVIEW_DATA__*/` and `/*__END__*/` exactly once each. `dashboard.css` and `dashboard.js` sit beside it. `python3 -B -c "compile(open('publish_dashboard.py','rb').read(),'publish_dashboard.py','exec')"` passes in the workspace folder. It writes no file. This rung is designed, not yet observed. If it also fails, say so in the run report.
 3. **Use the existing workspace copies and say so once.** One line near the headline, naming the modification date from `ls -l`: "dashboard code is from the last successful sync, \<date\>". Do not stop the run. The procedure ships in this file, so the verdicts stay current while the widget's wording lags. The publish script's version check is its only check. A stale `dashboard.css` or `dashboard.js` carries no marker, so only the four-file compare below catches it. Never skip that compare. When the plugin side cannot be read, say that the copies are unverified. If the publish says the copies are out of date, report the dashboard as not built. Give the findings in the reply. **On a first run there are no existing copies, so rung 3 is not available.** On a first run, if rungs 1 and 2 both fail, stop before Step 7 and say exactly that. Inventing a template is forbidden by the Absolute rules.
 
-**This plugin ships layout template `v23`. Confirm the sync landed by reading it back:**
+**This plugin ships layout template `v24`. Confirm the sync landed by reading it back:**
 ```bash
 head -n 8 "<workspace>/Procore Open Items/dashboard_template.html" | grep -o 'layout template v[0-9]*'
 ```
-If that does not say `v23`, say so once near the headline, naming both versions, and carry on. This is the only check that can see a uniformly stale workspace.
+If that does not say `v24`, say so once near the headline, naming both versions, and carry on. This is the only check that can see a uniformly stale workspace.
 
 - **Compare all four copies with the plugin's, not the template alone.** A new template beside an old script, or the reverse, can still show the right marker. Where the shell sees the plugin:
 
@@ -683,7 +683,7 @@ Maintain `Procore Open Items/_procore_review_log.json`. These field names are th
 ```json
 { "config": { "company": "...", "customTools": {"<item_subtype>": {"toolId": "...", "costFields": {}}},
     "icrToolId": "the link floor for rows logged before subtypes were recorded", "queueSource": {"url": "", "described": ""} },
-  "lastCompletedRun": "2026-08-11", "lastRunTime": "2026-08-11 16:20", "suppressed": 41,
+  "lastCompletedRun": "2026-08-11", "lastRunTime": "2026-08-11 16:20", "priorRunTime": "2026-08-10 16:05", "suppressed": 41,
   "items": { "<item_type>:<item_id>": {
       "itemId": "<item id>", "projectId": "<project id>", "commitmentId": "<commitment id>",
       "supportRead": ["one entry per file the run that set this verdict opened and parsed, e.g. 'PCI 42 — proposal.pdf' - a partial read lists its page list instead of the whole file, comma-space separated, e.g. 'CCR-20 scope.pdf (pages 1, 2 of 17)'"],
@@ -694,7 +694,8 @@ Maintain `Procore Open Items/_procore_review_log.json`. These field names are th
       "type": "Invoice", "docNo": "#2 · INV-0002 (PR-02)", "amount": 500000, "dueDate": "2026-08-02",
       "project": "Campus A - Building 1", "counterparty": "Example Contractor LLC",
       "step": "FA Review", "responses": ["Approve", "Revise and Resubmit"],
-      "verdict": "clear|flagged|skipped|ungated|tied|vendor-tied", "reviewedOn": "2026-08-11", "lastSeenPending": "2026-08-11",
+      "verdict": "clear|flagged|skipped|ungated|tied|vendor-tied", "reviewedOn": "2026-08-11", "lastSeenPending": "2026-08-10",
+      "prevVerdict": "flagged", "prevAmount": 500000, "verdictSince": "2026-08-04", "changed": [], "skipCause": "skipped items only",
       "head": "one line, the verdict in plain terms",
       "facts": ["two or three skim lines carrying the specific figures"],
       "context": "Commitment <id> · 6.08% complete · balance to finish $9,400,000.00",
@@ -713,12 +714,35 @@ Maintain `Procore Open Items/_procore_review_log.json`. These field names are th
 - **Two of the four cannot decide it on their own.** `com` needs `wfType` and `icr` needs `subtype` (Step 1 Build the queue, Step 2 The actionability gate). The workflow type is `GenericToolItem` for every custom tool.
 - **Set `commitmentId` on every `inv`, `cco` and `com`.** An `inv` uses the requisition's `commitment_id`. A `cco` takes the package's `contract_id`. A `com` takes the item's own id, because the record *is* the commitment.
 - **A blank `commitmentId` on an `inv` or `cco` publishes a WARNING naming the key.** The row then shows no link. The CCO link hard-codes the purchase order collection. See `G23`, the CCO link on a work order contract is unverified.
-- **A `skipped` row publishes compact.** It carries `head`, `att` and `carried`, and no `facts`, `detail`, `context` or response verbs. Put the cause in `head`.
+- **A `skipped` row publishes compact.** It carries `head`, `att`, `carried`, and the `hist` and `cause` keys when the log gives them. It has no `facts`, `detail`, `context` or response verbs. Put the cause in `head`, and the group key in `skipCause`. The dashboard lists each cause once, with its items and their Read and Carried forward lists inside it.
 - **The publish step cuts `detail` to 240 characters** on flagged and clear rows. A Full detail button asks the chat for the rest from the log. Put the figures in `head` and `facts`, not only in `detail`.
 - `project` must keep Procore's full `"<Campus> - <Building>"` form, because the script splits it on the outer campus axis.
 
+<!--__SHARED:skill-history-fields__-->
+**History fields.** The dashboard's New, Changed, `since` and Unchanged labels come from the fields below. `publish_dashboard.py` reads them. Do not rename them. A log that lacks them still publishes, with fewer labels.
+- **The baseline is what the last published review left.** `publish_dashboard.py` sets `lastPublishedRunTime` to `lastRunTime` once the page is on disk. Never write it. A run that stops before publish leaves it behind `lastRunTime`, and the next run keeps that run's baseline. Without `lastPublishedRunTime`, treat the previous run as published.
+- **One baseline write, at the run's first log write, in this order.** First mark every item already in the log. Then set the top-level fields. Only then add items new to this run, so they get no baseline. When the old `lastPublishedRunTime` exists and differs from the old `lastRunTime`, skip the marks. Leave `priorRunTime` as it is. Set only the new `lastRunTime`.
+- **Five fields are written by that one write and by no later one:** `priorRunTime`, `lastSeenPending`, `prevVerdict`, `prevAmount` and `verdictSince`. Any later write in the same run leaves them as they are. The one exception is `verdictSince`, which a run writes once, when it sets the item's verdict.
+- **`priorRunTime`**, a top-level field, is the previous run's `lastRunTime`. Copy the old `lastRunTime` into `priorRunTime`, then set the new `lastRunTime`. With no earlier `lastRunTime`, write none. The page then says it is a first review and draws no labels.
+- **`prevVerdict` and `prevAmount`** are the verdict and the amount the item's entry held before this run. Read them from the old entry before it is overwritten. Write neither for an item with no old entry.
+- **`verdictSince`** is the date of the first run of the verdict's unbroken stretch. When `verdict` equals `prevVerdict`, keep the old entry's value. Otherwise write today's date. When the verdict held and the old entry has no `verdictSince`, write the old entry's `reviewedOn`. Also set `verdictSinceAtLeast` to `true`, because the real start may be earlier. Carry that flag forward until the verdict changes, then drop it.
+- **`changed`** lists what ended a carry this run: `verdict`, `amount`, `field:<label>` for a checked field, or `attachment`. Use the triggers under "On each run" and no others. Write `[]` when nothing changed. When the previous run never published, add this run's entries to the ones already there. A whole-entry carry is still rewritten with `prevVerdict`, `prevAmount`, `verdictSince`, `changed` and `lastSeenPending`. Those five are the one exception to carrying an entry untouched.
+- **`lastSeenPending`** is the date of the last review that found the item pending. Take the date of the old `lastRunTime`. Set `lastSeenPending` to it on every item already in the log, because those items were pending at the last review. An item added during the run gets none. An item is New when it has none, or one older than `priorRunTime`. Never set it to today: publish reads it, and a second publish would then show no New label.
+<!--__END_SHARED:skill-history-fields__-->
+- **`skipCause`, on `skipped` items only,** is one key from this list. It groups the dashboard's skipped section. `head` still names the exact cause. An item with another value, or none, is shown under Other, never dropped. Publish itself sets `not-mapped` when it demotes an item for an unmapped subtype.
+  - `cost-blank`: the accepted cost is mapped and blank.
+  - `no-support`: no attachment.
+  - `support-unread`: a Step 4 outcome of `scanned`, `expired`, `unsupported`, `timed out` or `read failed`, a partial read, or a download needed.
+  - `no-folder`: support not read, because no workspace folder is connected.
+  - `not-mapped`: the cost field is not mapped in setup.
+  - `proposed-mismatch`: Vendor Proposed does not match the proposal total.
+  - `not-added-up`: a commitment's `line_items[]` or contract total is missing.
+  - `check-not-run`: any other check that could not run.
+  - `other`: any other skipped item.
+- **For `changed`, the triggers are the carry triggers below.** `amount` is a changed amount. `field:<label>` is a changed checked field, named by its Procore label. `attachment` is an attachment not already in `supportRead` or `supportCarried`.
+
 On each run:
-- Previously **clear**, **tied** or **vendor-tied**, with an unchanged amount and every checked field unchanged, carries the entry forward untouched. No attachment is re-read. `supportRead` stays as the verdict-setting run left it.
+- Previously **clear**, **tied** or **vendor-tied**, with an unchanged amount and every checked field unchanged, carries the entry forward. The history fields above are the only part rewritten. No attachment is re-read. `supportRead` stays as the verdict-setting run left it.
 - **A new attachment ends the carry.** One not already in `supportRead` forces the same full re-check as a changed checked field. Compare it as below, instance by instance. PCI 43 adding its own `proposal.pdf` to an item that already lists PCI 42's `proposal.pdf` is a new attachment. A `tied` or `vendor-tied` carry covers only the attachments its tie was read from.
 - **A checked field is a field a Step 5 check reads**, including the field blank in a `tied` item. Vendor Proposed on a `vendor-tied` item is one too. Filling that blank field forces the same full re-check as a changed amount.
 - **Mark the row `carried forward, not re-read` on the dashboard.**

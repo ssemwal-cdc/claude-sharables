@@ -48,7 +48,7 @@ S, E = "/*__REVIEW_DATA__*/", "/*__END__*/"
 # The page it built used to ship with old wiring, so the run stops and the copies are refreshed.
 # The review itself is unaffected: its procedure ships in SKILL.md with the plugin.
 #__END_SHARED:pub-log-migration__
-TEMPLATE_VERSION = "v23"
+TEMPLATE_VERSION = "v24"
 
 #__SHARED:pub-version-check__
 def check_template_version(tpl):
@@ -91,8 +91,113 @@ def serialise(payload):
     return "{" + ",".join(parts) + "}"
 #__END_SHARED:pub-payload-serialise__
 
+# `hist` and `cause` are the history key and the skipped group's reason. A skipped row carries
+# both when the log has them, and a row without either is still kept.
 SKIPPED_KEYS = ("key", "id", "pid", "cid", "kind", "subtype", "toolId", "wf", "type", "doc",
-                "vendor", "projLabel", "amt", "due", "verdict", "head", "att", "carried")
+                "vendor", "projLabel", "amt", "due", "verdict", "head", "att", "carried",
+                "hist", "cause")
+# The words and the verdicts the shared history rule (below) reads. A verdict waits when a person
+# is holding it up: tied and vendor-tied wait on the reader's own response, and clear is done.
+HIST_LABELS = {"clear": "Clear", "flagged": "Flagged", "skipped": "Skipped",
+               "ungated": "Gate unknown", "tied": "Ties out", "vendor-tied": "Vendor tied"}
+HIST_WAITING = ("flagged", "skipped", "ungated")
+#__SHARED:pub-history__
+def hist_day(value):
+    """The leading YYYY-MM-DD of a log date or time, or "" when it is not a real date."""
+    head = str(value or "")[:10]
+    try:
+        datetime.date.fromisoformat(head)
+    except ValueError:
+        return ""
+    return head
+
+
+def hist_money(n):
+    """A figure the way a reader writes it: $1,000 for a whole amount, $1,000.50 otherwise."""
+    try:
+        n = abs(float(n))
+    except (TypeError, ValueError):
+        return ""
+    return "${:,.0f}".format(n) if n == int(n) else "${:,.2f}".format(n)
+
+
+def hist_for(it, verdict, prior_day, labels, waiting, prev=None):
+    """How one row stands against the last review, or None when the log cannot say.
+
+    `it` is the log entry, `verdict` the one published (a demotion counts), `prior_day` the date
+    of the prior run, `labels` the verdict words and `waiting` the verdicts that wait on someone.
+    `prev` is the verdict the last review published. The log keeps the verdict before any demotion,
+    so the caller passes `prev` through the same demotion; None reads the log's `prevVerdict` as is.
+    The precedence is New, then Changed, then `since`, then Unchanged. Only a waiting verdict
+    that held through the prior review carries `since`: tied, clear and vendor-tied do not wait,
+    and a verdict that just changed starts its clock over. The log's `changed` list is the skill's
+    own carry trigger (an amount, a checked field, an attachment), so there is no second
+    definition here. No clock is read: the day count is drawn by the page.
+    """
+    seen_raw = it.get("lastSeenPending")
+    seen = hist_day(seen_raw)
+    if seen_raw and not seen:
+        return None
+    # Not pending at the last review: never logged, or last seen before the prior run.
+    if not seen or seen < prior_day:
+        return {"k": "new"}
+    prev = str(it.get("prevVerdict") or "") if prev is None else prev
+    changed = [str(c) for c in (it.get("changed") or [])]
+    # Two raw verdicts that publish as one word are no change to the reader.
+    if prev and prev == verdict and "verdict" in changed:
+        changed.remove("verdict")
+    if (prev and prev != verdict) or "verdict" in changed:
+        return {"k": "chg", "was": ("was " + labels.get(prev, prev)) if prev else "verdict changed"}
+    if changed:
+        parts = []
+        for c in changed:
+            if c == "amount":
+                was = hist_money(it.get("prevAmount"))
+                parts.append("amount was " + was if was else "amount changed")
+            elif c == "attachment":
+                parts.append("new attachment")
+            elif c.startswith("field:"):
+                parts.append(c[6:].strip() + " changed")
+            else:
+                parts.append(c)
+        out = {"k": "chg", "was": ", ".join(parts)}
+    else:
+        out = {"k": "same"}
+    if verdict in waiting:
+        start = hist_day(it.get("verdictSince"))
+        floor = bool(it.get("verdictSinceAtLeast"))
+        if not start:
+            # No recorded start: the entry's own review date is a floor, and only when it is no
+            # later than the prior review, since a verdict set this run proves nothing about before.
+            start, floor = hist_day(it.get("reviewedOn")), True
+            if start > prior_day:
+                start = ""
+        if start:
+            out["since"] = start
+            if floor:
+                out["atLeast"] = True
+    return out
+
+
+def hist_stamp(log, path):
+    """Mark the run in the log as published, once its page is on disk.
+
+    `lastPublishedRunTime` takes the value of `lastRunTime`. The next run reads it to learn whether
+    the baseline fields it finds were ever shown: a run that stopped before this point leaves the
+    stamp behind `lastRunTime`, so its baseline stands. A failed write only costs extra labels.
+    """
+    stamp = log.get("lastRunTime")
+    if not stamp or log.get("lastPublishedRunTime") == stamp:
+        return
+    log["lastPublishedRunTime"] = stamp
+    try:
+        text = json.dumps(log, ensure_ascii=False, indent=2)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(text)
+    except (OSError, TypeError, ValueError) as exc:
+        print("note: publish not recorded in the log (%s); the next review shows more labels" % exc,
+              file=sys.stderr)
+#__END_SHARED:pub-history__
 #__SHARED:pub-detail-cap__
 DETAIL_CAP = 240
 
@@ -201,6 +306,20 @@ def split_project(name):
     return (campus, bldg)
 
 
+def demote_verdict(verdict, kind, wf_id, wf_type, tool_id):
+    """The verdict as published. A row that cannot be gated, or whose cost fields were never
+    mapped, fails closed whatever the run wrote. Applied to the last review's verdict too."""
+    if kind == "cco" and not wf_id:
+        return "ungated"
+    if kind == "com" and not wf_type:
+        return "ungated"
+    if kind == "icr" and not tool_id and verdict in ("clear", "tied", "vendor-tied"):
+        return "skipped"
+    if verdict == "vendor-tied" and kind != "icr":
+        return "skipped"
+    return verdict
+
+
 def main():
     log = json.load(open(LOG, encoding="utf-8"))
     tpl = open(TPL, encoding="utf-8").read()
@@ -242,6 +361,8 @@ def main():
                  "first-time setup before publishing." % os.path.basename(LOG))
 
     items, bad, ungated, untyped, unmapped = [], [], [], [], []
+    # No prior run in the log is a first run: there is nothing to compare, so no row gets a label.
+    prior_day = hist_day(log.get("priorRunTime"))
     for key, it in (log.get("items") or {}).items():
         kind = it.get("kind", "icr")
         verdict = it.get("verdict", "skipped")
@@ -253,20 +374,12 @@ def main():
         # query that works, and guessing the package id is worse than not offering the buttons:
         # workflows/instances 400s on it, so the gate can never be confirmed for that item.
         wf_id = str(it.get("wfId", "") or "")
-        if kind == "cco" and not wf_id:
-            if verdict not in ("skipped", "ungated"):
-                ungated.append(key)
-            verdict = "ungated"
         # Same shape one type along. A commitment's kind cannot say whether the workflow wants
         # PurchaseOrderContract or WorkOrderContract, and guessing is not safe: both are valid
         # workflowable types, so the wrong one with the right id returns 200 with zero rows rather
         # than a 400 - and Step 8 reads an empty instance as "already actioned elsewhere, skip it".
         # A live contract would be logged as done without a click. Fail closed instead.
         wf_type = str(it.get("wfType", "") or "")
-        if kind == "com" and not wf_type:
-            if verdict not in ("skipped", "ungated"):
-                untyped.append(key)
-            verdict = "ungated"
         # Which custom tool this item lives in decides its record link, and - through the cost
         # field mapping - which figures the ICR checks were able to read at all. Guessing is the
         # silent failure: a link built with the wrong tool id resolves to a page in the wrong
@@ -277,16 +390,20 @@ def main():
         # and independent of this. Only the reading is incomplete.
         subtype = str(it.get("subtype", "") or "")
         tool_id = ""
+        cause = str(it.get("skipCause", "") or "")
         if kind == "icr":
             tool_id = (str((tools.get(subtype) or {}).get("toolId", "") or "") if tools
                        else floor)
-            if not tool_id:
-                unmapped.append("%s (%s)" % (key, subtype or "no subtype recorded"))
-                if verdict in ("clear", "tied", "vendor-tied"):
-                    verdict = "skipped"
-        if verdict == "vendor-tied" and kind != "icr":
-            verdict = "skipped"
-        items.append({
+        raw = verdict
+        verdict = demote_verdict(raw, kind, wf_id, wf_type, tool_id)
+        if verdict == "ungated" and raw not in ("skipped", "ungated"):
+            (ungated if kind == "cco" else untyped).append(key)
+        if kind == "icr" and not tool_id:
+            unmapped.append("%s (%s)" % (key, subtype or "no subtype recorded"))
+            if verdict == "skipped" and raw != "skipped":
+                # This demotion is itself the cause, so the group names it with no help from the log.
+                cause = cause or "not-mapped"
+        row = {
             "key": key,
             "id": str(it.get("itemId", "")),
             "pid": str(it.get("projectId", "")),
@@ -322,7 +439,19 @@ def main():
             # earlier run and not reopened this one. Kept apart from "att" so a carried
             # file never reads as this run's own work, on a skipped item or anywhere else.
             "carried": ", ".join(it.get("supportCarried") or []),
-        })
+        }
+        # The log keeps the verdict before demotion, so the last review's verdict goes through the
+        # same demotion: a row demoted every run must not read "Changed" every run.
+        prev = str(it.get("prevVerdict") or "")
+        if prev:
+            prev = demote_verdict(prev, kind, wf_id, wf_type, tool_id)
+        h = hist_for(it, verdict, prior_day, HIST_LABELS, HIST_WAITING, prev) if prior_day else None
+        if h:
+            row["hist"] = h
+        # A missing cause is kept as no key: the page puts the row in Other, never drops it.
+        if verdict == "skipped" and cause:
+            row["cause"] = cause
+        items.append(row)
 
     if bad:
         sys.exit("ABORT: unknown verdict(s) - " + "; ".join(bad) +
@@ -370,7 +499,7 @@ def main():
 
     # A skipped row is one line and a head: no facts, detail, context or verbs. Cuts the bytes
     # the render pays for rows nobody acts on.
-    items = [({k: i[k] for k in SKIPPED_KEYS} if i["verdict"] == "skipped" else i)
+    items = [({k: i[k] for k in SKIPPED_KEYS if k in i} if i["verdict"] == "skipped" else i)
              for i in items]
 
     payload = {
@@ -383,6 +512,8 @@ def main():
         "config": {"company": str(cfg["company"]), "icrToolId": floor},
         "items": items,
     }
+    if not prior_day:
+        payload["firstRun"] = True
 
     a = tpl.index(S) + len(S)
     b = tpl.index(E)
@@ -393,6 +524,7 @@ def main():
     assert len(out) - len(tpl) == len(blob) - (b - a)
 
     open(OUT, "w", encoding="utf-8").write(out)
+    hist_stamp(log, LOG)
 
     #__SHARED:pub-render-archive__
     # Keep a short rolling archive of what was actually rendered. Two uses: diff a bad render

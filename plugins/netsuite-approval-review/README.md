@@ -20,6 +20,9 @@ and for each one it:
   (F146, po cross-check run confirmed)
 - publishes a clear, history open or flagged verdict per item to a dashboard.
   The figures are visible without clicking into anything
+- labels each row New, Changed with what changed, or Unchanged since last
+  review. A flagged or history open row also says how many days that verdict
+  has held
 
 Purchase orders are reviewed. Execute mode was retired on 2026-09-18. Its
 prose and code sit in `actionable-retired/` at the repo root.

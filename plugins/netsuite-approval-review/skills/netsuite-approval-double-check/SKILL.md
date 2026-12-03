@@ -1,13 +1,17 @@
 ---
 name: netsuite-approval-double-check
-description: v49 — Financial double-check of the NetSuite bills, purchase orders and change orders in your approval queue. Published to a live dashboard widget in chat. Trigger on "run my approval check," "check my NetSuite queue," or "double check my bills". Also trigger on "review my change orders to approve", "run the daily approval review", or any mention of the NetSuite approval dashboard, items pending approval, the dashboard's re-run button, or a request for a fresh snapshot of the queue. Reads each attachment in the page without downloading it. Verifies the math and the support. Cross-checks the real purchase order and billing history. Publishes a clear, history open or flagged verdict per item. Read-only: no approve, approve with notes, or reject. No write to NetSuite by connector or UI. No decision controls on the dashboard. Every verdict is a recommendation. The approval stays yours to make in NetSuite.
+description: v50 — Financial double-check of the NetSuite bills, purchase orders and change orders in your approval queue. Published to a live dashboard widget in chat. Trigger on "run my approval check," "check my NetSuite queue," or "double check my bills". Also trigger on "review my change orders to approve", "run the daily approval review", or any mention of the NetSuite approval dashboard, items pending approval, the dashboard's re-run button, or a request for a fresh snapshot of the queue. Reads each attachment in the page without downloading it. Verifies the math and the support. Cross-checks the real purchase order and billing history. Publishes a clear, history open or flagged verdict per item. Read-only: no approve, approve with notes, or reject. No write to NetSuite by connector or UI. No decision controls on the dashboard. Every verdict is a recommendation. The approval stays yours to make in NetSuite.
 ---
 
 # NetSuite Approval Double-Check
 
-**Skill version 49 — 2026-11-30.** This installed file is a snapshot. The current number is the Version column of the repo README on GitHub, at github.com/ssemwal-cdc/claude-sharables. When asked for the version, report this line and leave the comparison to the reader. A higher number there means that this copy is stale, and the fix is updating or reinstalling the plugin. Never add a version field to `plugin.json`.
+**Skill version 50 — 2026-12-03.** This installed file is a snapshot. The current number is the Version column of the repo README on GitHub, at github.com/ssemwal-cdc/claude-sharables. When asked for the version, report this line and leave the comparison to the reader. A higher number there means that this copy is stale, and the fix is updating or reinstalling the plugin. Never add a version field to `plugin.json`.
 
 Review every bill, purchase order and change order in the user's NetSuite approval queue. Verify each item's math and the adequacy of its supporting document. Cross-check against the real purchase order and billing history. Publish a per-item verdict to the dashboard. Output goes to an inline dashboard widget, not to chat. Chat gets one headline line.
+
+<!--__SHARED:skill-chat-progress__-->
+**Short progress messages in chat during a run are allowed.** Keep each to one line. The headline-only rule applies to the final reply. It carries one headline line and no findings.
+<!--__END_SHARED:skill-chat-progress__-->
 
 <!-- retired: see actionable-retired/netsuite-approval-review/SKILL.md.cut.md, review-only-mode -->
 
@@ -76,12 +80,16 @@ chmod u+w "<workspace>/NetSuite Approval Checks/dashboard_template.html" \
 <!--__SHARED:skill-step0-fidelity__-->
 The `chmod` is required, not tidiness. The plugin's installed assets are read-only and `cp` preserves that mode. Without it the publish step fails with `PermissionError: [Errno 13] Permission denied`. This overwrites the workspace copies deliberately. **A design change belongs in the plugin repo, never in the workspace copy.** An edit there is discarded by the next run and reaches nobody else. Ship one by editing the repo's asset files and pushing. Teammates pick it up on their next update.
 
+**The plugin files and the workspace folder may sit on different machines.** For example, the plugin runs in a cloud container and the workspace folder is on the user's computer. Then `cp` cannot work. Compare a SHA-256 hash of each of the four asset files on both sides. When the hashes match, skip the copy. When they differ, read that file on the plugin side and write it on the workspace side. The publish script runs where the workspace folder is. So Python must be installed there.
+
+**Run the publish script as `python3 -B`.** An old `__pycache__` folder may already sit in the workspace folder. It is a stray (`D72`, no stray files in workspace). If you find it, delete that folder. This deletes the one folder only. It never deletes the workspace folder or an asset copy (`D52`, never delete the workspace folder).
+
 <!--__END_SHARED:skill-step0-fidelity__-->
 **The sandbox shell may not see the plugin's files at all.** Observed 2026-08-15 in a Cowork run: the shell mounts only the connected workspace folder, outputs and uploads. The `cp` source path does not exist there. Sync down this ladder and take the first rung that works.
 
 1. **The `cp` above**, wherever the shell can see `${CLAUDE_PLUGIN_ROOT}`.
 2. **Read, then write.** Read each asset from `${CLAUDE_PLUGIN_ROOT}/skills/netsuite-approval-double-check/assets/` with the file tools and write it over the workspace copy byte for byte. Never retype, trim or tidy in passing. Then prove the copy landed whole. The template carries `/*__REVIEW_DATA__*/` and `/*__END__*/` exactly once each. `dashboard.css` and `dashboard.js` sit beside it. `python3 -m py_compile publish_dashboard.py` passes in the workspace folder. This rung is designed, not yet observed. If it also fails, say so in the run report.
-3. **Use the existing workspace copies and say so, once**, naming the files' modification date from `ls -l` near the headline. Then carry on. Do not stop the run over it. Only the template and publish script can lag, so the verdicts are current either way. The publish stops on copies of two versions. If it says they are out of date, report the dashboard as not built. Give the findings in the reply.
+3. **Use the existing workspace copies and say so, once**, naming the files' modification date from `ls -l` near the headline. Then carry on. Do not stop the run over it. Any of the four copied files can lag: the template, `dashboard.css`, `dashboard.js` and the publish script. The verdicts are current either way. The publish stops on copies of two versions. If it says they are out of date, report the dashboard as not built. Give the findings in the reply.
 
 - **On a first run there are no existing copies, so rung 3 is not available.** If rungs 1 and 2 both fail on a first run, say exactly that. Stop before Step 7. There is no template to inject into. Inventing one is forbidden. Expect this case on Cowork.
 - **This plugin ships layout template `v21`. Confirm the sync landed by reading it back:**
@@ -247,7 +255,13 @@ Two data quirks that will bite:
 - **`url`** is a link the user gave you. Navigate there instead of the default location. Verify it loaded and holds a queue before reading it. If it does not, say so and fall back to the default.
 - **`described`** is the user's own words, stored verbatim. Resolve it on each run rather than caching a guess. **If you cannot resolve what they described, ask once and store the answer.** Never substitute the nearest thing you found. A review of the wrong queue looks exactly like a review of the right one. Ask for both at first-run setup, alongside the other identifiers, and make clear that skipping them is normal. Re-editable at any time, like `config.focus`.
 
-Use `get_page_text` on the dashboard tab rather than screenshots. The portlet tables extract cleanly as text. Keep each Claude in Chrome call small and of one kind of request, about 20 rows. **Do not open a tab per row here.** Every card on the dashboard links straight to its own record, so the reader opens the ones they want. Open a record tab only where a later step needs one. Those are Step 2's field reads in browser mode, and Step 4's attachment fetch. When you do, ctrl+click the row's date link. That tab is **a record tab**, one of the tabs this skill opens. Ctrl+click may silently fail on the first attempt, so verify with `tabs_context_mcp`. If no new tab appeared, retry once. Review **every** item regardless of dollar amount. There is no threshold.
+Read the portlets with a JavaScript call on the dashboard tab, not with screenshots. **`get_page_text` is not enough on the home dashboard.** Observed 2026-11-30: it returned one promo article and no portlet. Send this read through `javascript_tool`:
+
+```js
+[...document.querySelectorAll('[class*="portlet"]')].map(e => e.innerText.trim()).filter(t => t)
+```
+
+Nested elements repeat text. Keep the longest entry for each portlet and drop the copies inside it. A result that is empty, or holds no portlet title, is a failed read. It is not an empty queue (D41, three states never a boolean). Name it a failure, then retry once on a fresh page load. Keep each Claude in Chrome call small and of one kind of request, about 20 rows. **Do not open a tab per row here.** Every card on the dashboard links straight to its own record, so the reader opens the ones they want. Open a record tab only where a later step needs one. Those are Step 2's field reads in browser mode, and Step 4's attachment fetch. When you do, ctrl+click the row's date link. That tab is **a record tab**, one of the tabs this skill opens. Ctrl+click may silently fail on the first attempt, so verify with `tabs_context_mcp`. If no new tab appeared, retry once. Review **every** item regardless of dollar amount. There is no threshold.
 
 - **In browser mode, bills come from the bill portlet the same way change orders already do.** They carry the same "as of last review" caveat the dashboard already shows for change orders.
 - **Change orders are not queryable for pending status.** They live in `transaction` under a recordtype like `custompurchase_r_pci_change_order_po`. The records carry `approvalstatus = null` and no next-approver value, so no SuiteQL filter can identify the ones awaiting the user. The dashboard portlet is the only source. That is why the dashboard labels change orders "as of last review" rather than live. Do not remove that label.

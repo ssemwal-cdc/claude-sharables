@@ -2536,8 +2536,10 @@ def test_netsuite_stale_doc_and_caller():
 # (a CDN tag's load or error event calls __dashSettle), ["advance", ms], or ["snap", label].
 # A snap records the banners in the document, whether the page body .wrap is hidden, and every
 # delay armed so far, so an assert can show the timer it depends on was armed.
+# With LOADER_ON (a page that holds #dash-loader), the loader's own body is held back and runs on
+# ["loader"]: until it runs, no script[data-dash] is in the document. Otherwise the element is absent.
 GUARD_HARNESS = """
-var STEPS = %(steps)s, COMPLETE = %(complete)s, STATE = %(state)s, TAGS = %(tags)s;
+var STEPS = %(steps)s, COMPLETE = %(complete)s, STATE = %(state)s, TAGS = %(tags)s, LOADER_ON = %(loader)s;
 var now = 0, seq = 0, timers = [], armed = [], dcl = [], shown = [], snaps = [];
 var WRAP = {style: {}, hidden: false};
 var window = {};
@@ -2588,10 +2590,14 @@ function Parent(tag, isBody){
 }
 var document = {
   readyState: STATE,
-  getElementById: function(id){ return id === "__complete" && COMPLETE ? {} : null; },
+  getElementById: function(id){
+    if (id === "__complete") return COMPLETE ? {} : null;
+    return id === "dash-loader" && LOADER_ON ? {} : null; },
   querySelector: function(sel){
     if (sel === "head") return document.head;
     if (sel === "body") return document.body;
+    if (sel === "script[data-dash]") return created.filter(function(el){
+      return el.tag === "script" && el.attrs["data-dash"] !== undefined; })[0] || null;
     return /wrap/.test(sel) ? WRAP : null; },
   querySelectorAll: function(sel){
     return sel === "[data-dash]" ? TAGS.concat(created.filter(function(el){
@@ -2612,6 +2618,7 @@ STEPS.forEach(function(s){
   else if (s[0] === "dcl") dcl.forEach(function(f){ f(); });
   else if (s[0] === "advance") advance(s[1]);
   else if (s[0] === "settle") window.__dashSettle(s[1]);
+  else if (s[0] === "loader") LOADER_RUN();
   else if (s[0] === "fire") created.forEach(function(el){
     var ev = {type: s[1], target: el};
     if (typeof el["on" + s[1]] === "function") el["on" + s[1]](ev);
@@ -2629,16 +2636,18 @@ console.log(JSON.stringify(snaps).replace(/[\u0080-￿]/g, function(c){
 
 class _Page(HTMLParser):
     """What the checks read from a page: every start tag with its attributes, and the body of each
-    inline script (one with no src), in document order. Script bodies are CDATA to the parser."""
+    inline script (one with no src), in document order, with that script's id in `ids`. Script
+    bodies are CDATA to the parser."""
     def __init__(self):
         HTMLParser.__init__(self)
-        self.tags, self.bodies, self._body = [], [], None
+        self.tags, self.bodies, self.ids, self._body, self._id = [], [], [], None, None
 
     def handle_starttag(self, tag, attrs):
         a = dict(attrs)
         self.tags.append((tag, a))
         if tag == "script":
             self._body = None if "src" in a else ""
+            self._id = a.get("id")
 
     def handle_data(self, data):
         if self._body is not None:
@@ -2647,6 +2656,7 @@ class _Page(HTMLParser):
     def handle_endtag(self, tag):
         if tag == "script" and self._body is not None:
             self.bodies.append(self._body)
+            self.ids.append(self._id)
             self._body = None
 
 
@@ -2667,11 +2677,15 @@ def _scripts_with_src(html):
     return [a for t, a in _parse(html).tags if t == "script" and "src" in a]
 
 
-def _harness_run(js, steps, state, complete, tags):
+def _harness_run(js, steps, state, complete, tags, loader=False, loader_js=""):
     """Run `js` on the guard harness through `steps`. Returns (rc, stdout, stderr). `tags` is the
-    number of data-dash elements the document holds before any script runs."""
+    number of data-dash elements the document holds before any script runs. With `loader`, the
+    page holds #dash-loader and `loader_js` is that script's body, which runs on a ["loader"] step."""
     head = GUARD_HARNESS % {"steps": json.dumps(steps), "complete": "true" if complete else "false",
-                            "state": json.dumps(state), "tags": json.dumps([{}] * tags)}
+                            "state": json.dumps(state), "tags": json.dumps([{}] * tags),
+                            "loader": "true" if loader else "false"}
+    if loader:
+        head += "\nfunction LOADER_RUN(){\n" + loader_js + "\n}\n"
     return run_node(head + js + GUARD_RUN)
 
 
@@ -2686,13 +2700,20 @@ def _guard_run(tpl_text, steps, state="loading", complete=True, tags=0):
     return json.loads(out.splitlines()[-1])
 
 
-def _page_run(html, steps, state="complete", complete=True):
+def _page_run(html, steps, state="complete", complete=True, defer_loader=False):
     """Run every inline script of a page, in document order, through `steps`. The page's own
     data-dash elements are the tags the guard counts before any script runs. Returns (rc, snaps,
     stderr); snaps is [] when a script failed. Use it only on a page with no dashboard code
-    inlined (a --cdn page, or a shell), since that code would run against the stub document."""
-    rc, out, err = _harness_run("\n;\n".join(_parse(html).bodies), steps, state, complete,
-                                len(_dash_elements(html)))
+    inlined (a --cdn page, or a shell), since that code would run against the stub document.
+    With defer_loader, the #dash-loader body is not run at page load: it runs on a ["loader"] step,
+    so a step can settle a link before the loader makes its script."""
+    page = _parse(html)
+    bodies = [b for i, b in zip(page.ids, page.bodies) if not (defer_loader and i == "dash-loader")]
+    loader_js = "".join(b for i, b in zip(page.ids, page.bodies) if defer_loader and i == "dash-loader")
+    if defer_loader and not loader_js:
+        return 1, [], "the page holds no #dash-loader script to defer"
+    rc, out, err = _harness_run("\n;\n".join(bodies), steps, state, complete,
+                                len(_dash_elements(html)), defer_loader, loader_js)
     if rc != 0 or not out:
         return rc or 1, [], err or out
     return 0, json.loads(out.splitlines()[-1]), ""
@@ -3292,6 +3313,98 @@ def test_cdn_script_unreported_shows_cdn_banner():
                   and at["wrapHidden"], [b["text"][:90] for b in at["banners"]])
 
 
+# The guard counts #dash-loader as one pending load until the script the loader makes joins the
+# [data-dash] set. The loader is held back (defer_loader) and runs on its own step. In the first
+# and last cases the link settles before the loader runs, as a stylesheet does.
+LOADER_THEN = [["settle", False], ["dcl"], ["advance", 0], ["snap", "started"], ["loader"],
+               ["advance", 0], ["snap", "loader"], ["code"], ["fire", "load"], ["advance", 0],
+               ["snap", "code"], ["advance", 8000], ["snap", "8 s"]]
+LOADER_FIRST = [["loader"], ["settle", False], ["dcl"], ["advance", 0], ["snap", "started"],
+                ["code"], ["fire", "load"], ["advance", 0], ["snap", "code"],
+                ["advance", 8000], ["snap", "8 s"]]
+LOADER_NEVER = [["settle", False], ["advance", 0], ["snap", "start"], ["advance", 7999],
+                ["snap", "7.999 s"], ["advance", 1], ["snap", "8 s"]]
+LOADER_LATE = [["settle", False], ["advance", 8000], ["snap", "8 s"], ["loader"], ["code"],
+               ["fire", "load"], ["advance", 0], ["snap", "code landed"], ["advance", 8000],
+               ["snap", "later"]]
+
+
+def _held_snaps(label, html, steps, state):
+    """The page's scripts with the loader held back, through steps, in the widget's state or the
+    loading one. Returns the snaps, or None after a check that names the harness failure."""
+    rc, snaps, err = _page_run(html, steps, state, True, defer_loader=True)
+    if rc != 0 or not snaps:
+        check("%s: the page's scripts run in the harness, loader held back" % label, False, err[-200:])
+        return None
+    return snaps
+
+
+def _banner_names(snap):
+    return [b["text"][:60] for b in snap["banners"]]
+
+
+def test_guard_waits_for_loader():
+    """The guard waits for the loader's script, at each shipped shell's empty and full-size queue.
+    Link first: the link settles before the guard starts and the loader has made no script, so no
+    banner shows until the loader's script reports (red on the old code, which counts the link alone
+    and shows the code banner at once). Loader first, the control: the script exists before the link
+    settles, and no banner shows (green on the old code). Loader never: the 8 s wait draws the CDN
+    banner (red on the old code, which draws the code banner at once). Loader late: the banner the
+    8 s wait drew clears when the code sets __dashOK (green on the old code too)."""
+    for name, root, stem, full, empty in _shipped_cases():
+        for size, log in (("empty", empty), ("full", full)):
+            label = "%s loader page (%s)" % (name, size)
+            r, html = _publish_page(root, stem, log, flags=("--cdn",))
+            if r.returncode != 0 or not html:
+                check("%s: publish with --cdn runs" % label, False, (r.stderr or r.stdout)[-200:])
+                continue
+            written = [t for t, _ in _dash_elements(html)]
+            check("%s: the page holds #dash-loader and writes only its stylesheet link" % label,
+                  "dash-loader" in _parse(html).ids and written == ["link"], written)
+
+            snaps = _held_snaps("%s, link first" % label, html, LOADER_THEN, "loading")
+            if snaps:
+                check("%s, link first: the loader has made no script when the guard starts" % label,
+                      _snap(snaps, "started")["created"] == [], _snap(snaps, "started")["created"])
+                for mark in ("started", "loader", "code", "8 s"):
+                    check("%s, link first: no banner at %s" % (label, mark),
+                          not _snap(snaps, mark)["banners"], _banner_names(_snap(snaps, mark)))
+
+            snaps = _held_snaps("%s, loader first" % label, html, LOADER_FIRST, "loading")
+            if snaps:
+                check("%s, loader first (control): its script is made before the link settles" % label,
+                      len(_snap(snaps, "started")["created"]) == 1, len(_snap(snaps, "started")["created"]))
+                for mark in ("started", "code", "8 s"):
+                    check("%s, loader first (control): no banner at %s" % (label, mark),
+                          not _snap(snaps, mark)["banners"], _banner_names(_snap(snaps, mark)))
+
+            snaps = _held_snaps("%s, loader never runs" % label, html, LOADER_NEVER, "complete")
+            if snaps:
+                check("%s, loader never runs: the loader has made no script by 8 s" % label,
+                      _snap(snaps, "8 s")["created"] == [], _snap(snaps, "8 s")["created"])
+                early = _banner_names(_snap(snaps, "start")) + _banner_names(_snap(snaps, "7.999 s"))
+                check("%s, loader never runs: no banner before the 8 s wait ends" % label,
+                      not early, early)
+                at = _snap(snaps, "8 s")
+                check("%s, loader never runs: at 8 s one banner names cdn.jsdelivr.net and hides .wrap"
+                      % label, len(at["banners"]) == 1 and "cdn.jsdelivr.net" in _first_text(at["banners"])
+                      and at["wrapHidden"], _banner_names(at))
+
+            snaps = _held_snaps("%s, loader late" % label, html, LOADER_LATE, "complete")
+            if snaps:
+                at = _snap(snaps, "8 s")
+                check("%s, loader late: at 8 s the loader has made no script" % label,
+                      at["created"] == [], at["created"])
+                check("%s, loader late: at 8 s one banner names cdn.jsdelivr.net and hides .wrap" % label,
+                      len(at["banners"]) == 1 and "cdn.jsdelivr.net" in _first_text(at["banners"])
+                      and at["wrapHidden"], _banner_names(at))
+                done = _snap(snaps, "code landed")
+                check("%s, loader late: the banner clears when __dashOK is set" % label,
+                      not done["banners"] and not done["wrapHidden"], _banner_names(done))
+                check("%s, loader late: nothing raises a banner again" % label,
+                      not _snap(snaps, "later")["banners"], _banner_names(_snap(snaps, "later")))
+
+
 def test_default_publish_creates_no_script():
     """Contract 32, control: the default publish (no flag) has no code that creates a script, so
     it names no pinned dashboard.js URL in a script either. Green on the old code; it holds the
@@ -3548,6 +3661,7 @@ def main():
         test_cdn_script_created_by_code()
         test_cdn_script_error_shows_cdn_banner()
         test_cdn_script_unreported_shows_cdn_banner()
+        test_guard_waits_for_loader()
     else:
         print("  SKIP  node not on PATH - the CDN script cases (30-32) not run")
     print()

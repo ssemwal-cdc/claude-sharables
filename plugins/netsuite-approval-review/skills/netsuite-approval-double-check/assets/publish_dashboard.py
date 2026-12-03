@@ -120,11 +120,13 @@ def hist_money(n):
     return "${:,.0f}".format(n) if n == int(n) else "${:,.2f}".format(n)
 
 
-def hist_for(it, verdict, prior_day, labels, waiting):
+def hist_for(it, verdict, prior_day, labels, waiting, prev=None):
     """How one row stands against the last review, or None when the log cannot say.
 
     `it` is the log entry, `verdict` the one published (a demotion counts), `prior_day` the date
     of the prior run, `labels` the verdict words and `waiting` the verdicts that wait on someone.
+    `prev` is the verdict the last review published. The log keeps the verdict before any demotion,
+    so the caller passes `prev` through the same demotion; None reads the log's `prevVerdict` as is.
     The precedence is New, then Changed, then `since`, then Unchanged. Only a waiting verdict
     that held through the prior review carries `since`: tied, clear and vendor-tied do not wait,
     and a verdict that just changed starts its clock over. The log's `changed` list is the skill's
@@ -138,8 +140,11 @@ def hist_for(it, verdict, prior_day, labels, waiting):
     # Not pending at the last review: never logged, or last seen before the prior run.
     if not seen or seen < prior_day:
         return {"k": "new"}
-    prev = str(it.get("prevVerdict") or "")
+    prev = str(it.get("prevVerdict") or "") if prev is None else prev
     changed = [str(c) for c in (it.get("changed") or [])]
+    # Two raw verdicts that publish as one word are no change to the reader.
+    if prev and prev == verdict and "verdict" in changed:
+        changed.remove("verdict")
     if (prev and prev != verdict) or "verdict" in changed:
         return {"k": "chg", "was": ("was " + labels.get(prev, prev)) if prev else "verdict changed"}
     if changed:
@@ -171,6 +176,26 @@ def hist_for(it, verdict, prior_day, labels, waiting):
             if floor:
                 out["atLeast"] = True
     return out
+
+
+def hist_stamp(log, path):
+    """Mark the run in the log as published, once its page is on disk.
+
+    `lastPublishedRunTime` takes the value of `lastRunTime`. The next run reads it to learn whether
+    the baseline fields it finds were ever shown: a run that stopped before this point leaves the
+    stamp behind `lastRunTime`, so its baseline stands. A failed write only costs extra labels.
+    """
+    stamp = log.get("lastRunTime")
+    if not stamp or log.get("lastPublishedRunTime") == stamp:
+        return
+    log["lastPublishedRunTime"] = stamp
+    try:
+        text = json.dumps(log, ensure_ascii=False, indent=2)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(text)
+    except (OSError, TypeError, ValueError) as exc:
+        print("note: publish not recorded in the log (%s); the next review shows more labels" % exc,
+              file=sys.stderr)
 #__END_SHARED:pub-history__
 
 
@@ -280,6 +305,7 @@ def main():
         # approved. Procore's sibling defaults to "skipped", i.e. non-actionable; the equivalent
         # here is to have no default at all and let the allowlist abort.
         verdict = it.get("verdict") or ""
+        raw = verdict
         if verdict not in VERDICTS:
             bad.append("%s has verdict %r" % (tid, verdict))
         # Fail closed. history-open is the ask-AP warning plus a verdict. With no warning
@@ -312,7 +338,14 @@ def main():
             # inside Show detail, so a clear item can be asked what was actually read.
             "att": it.get("attachmentFile", ""),
         }
-        h = hist_for(it, verdict, prior_day, HIST_LABELS, HIST_WAITING) if prior_day else None
+        # The log keeps the verdict before demotion. When the run's verdict is the one the last
+        # review wrote, the last review was demoted the same way, so a row demoted every run must
+        # not read "Changed" every run. A different last verdict stays as the log has it: the
+        # warning that decided its demotion is gone.
+        prev = str(it.get("prevVerdict") or "")
+        if prev and prev == raw:
+            prev = verdict
+        h = hist_for(it, verdict, prior_day, HIST_LABELS, HIST_WAITING, prev) if prior_day else None
         if h:
             row["hist"] = h
         items.append(row)
@@ -377,6 +410,7 @@ def main():
     assert len(out) - len(tpl) == len(blob) - (b - a)
 
     open(OUT, "w", encoding="utf-8").write(out)
+    hist_stamp(log, LOG)
 
     #__SHARED:pub-render-archive__
     # Keep a short rolling archive of what was actually rendered. Two uses: diff a bad render

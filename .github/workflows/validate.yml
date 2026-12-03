@@ -33,10 +33,13 @@ jobs:
         with:
           python-version: '3.x'
 
-      # Audits these workflows and the Dependabot config. The version is pinned, so a new
-      # zizmor release cannot turn a pull request red; the same command runs locally.
-      - name: Audit workflows with zizmor 1.30.1
-        run: pipx run zizmor==1.30.1 .github/
+      # Audits these workflows and the Dependabot config. The shared action holds the one
+      # zizmor pin (run.sh beside its action.yml), so a new zizmor release cannot turn a
+      # pull request red. pipx is on the hosted runner's PATH.
+      - name: Audit workflows with zizmor
+        uses: swlshiv/claude-settings/actions/zizmor@5ea1b325c74d4cc45eb4dd8eaec04024432b8f05 # main 2026-12-03
+        with:
+          paths: .github/
 
       # Enforces the layout, manifest and doc rules described in CLAUDE.md, plus the
       # cross-plugin shared-block, cdnjs-pin, template-version, verdict-reachability and

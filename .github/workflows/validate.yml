@@ -115,6 +115,13 @@ jobs:
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    # Playwright's own image for 1.65.0 (Ubuntu noble). It already holds Chromium, its system
+    # libraries and Node, so the job runs no apt step and downloads no browser. Pinned by
+    # digest, with the tag it was read from. --ipc=host is Playwright's advice for Chromium in
+    # a container: the default shared memory is too small for a full-page capture.
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.0-noble@sha256:9beb546099e11f52d62e505537914870e01a67e0e6b00ae41da4775324e73dbe # v1.65.0-noble
+      options: --ipc=host
     steps:
       # Full history, so validate.py's asset-pin check can read a pinned sha and prove it an
       # ancestor of HEAD. A shallow clone would report that check as unknown.
@@ -124,40 +131,22 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - if: ${{ needs.scope.outputs.shots == 'true' || github.event_name != 'pull_request' }}
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: '22'
-
+      # The image has Node but no Python, and measure_float.js and validate.py run python3.
       - if: ${{ needs.scope.outputs.shots == 'true' || github.event_name != 'pull_request' }}
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.x'
 
       # Pinned, not "latest" (D51, check pins, never share), for the same reason this
-      # repo pins cdnjs libraries. Every job runs on ubuntu-24.04, not ubuntu-latest: 26.04
-      # became latest and broke Playwright 1.56.1 on 2026-11-11 (F99, device shots first run).
-      # 1.65.0 supports 22.04, 24.04 and 26.04, so the pin to 24.04 is a choice, not a need.
-      #
-      # The install takes 16-57 s over 29 runs (median 24 s), and one run stalled until the
-      # old 3-minute cap. A stalled try is killed at 90 s and run again, up to three times.
-      # No --with-deps: the house rule is no apt in the Playwright install, and the apt
-      # mirror was where the stall happened. The runner image's own system libraries must
-      # be enough for Chromium; the pull request run is the proof. The verdict is the
-      # install's own exit code.
-      - name: Install Playwright 1.65.0 and its Chromium
+      # repo pins cdnjs libraries, and the same version as the image tag. Every job runs on
+      # ubuntu-24.04, not ubuntu-latest: 26.04 broke Playwright 1.56.1 on 2026-11-11 (F99,
+      # device shots first run). measure_float.js needs the playwright module, which the image
+      # does not install; this fetches the package only. The browser it drives is the image's
+      # own Chromium (/ms-playwright).
+      - name: Install the Playwright 1.65.0 module
         if: ${{ needs.scope.outputs.shots == 'true' || github.event_name != 'pull_request' }}
-        timeout-minutes: 6
         # The repo ships no package.json, so the exact version is the pin, not a lockfile.
-        run: | # zizmor: ignore[adhoc-packages]
-          npm install -g playwright@1.65.0
-          for try in 1 2 3; do
-            if timeout --kill-after=10 90 npx playwright install chromium; then
-              exit 0
-            fi
-            echo "Chromium install try $try failed or hit 90 s"
-          done
-          exit 1
+        run: npm install -g playwright@1.65.0 # zizmor: ignore[adhoc-packages]
 
       - name: Capture every screen at 390px, 1200px and 1600px, light and dark
         if: ${{ needs.scope.outputs.shots == 'true' || github.event_name != 'pull_request' }}

@@ -1,18 +1,19 @@
 #!/usr/bin/env python3
 """Publish the NetSuite approval queue dashboard.
 
-Reads the review log beside this script, injects it into dashboard_template.html, and writes
+Reads the review log beside this script, injects it into the page built into this file, and writes
 index.html, whose contents are then rendered inline with show_widget.
 
-The template holds the entire layout and all behaviour. This script only ever
-replaces the data block between the sentinels. Nothing here regenerates HTML,
-so the dashboard cannot drift between runs.
+This file is the whole run. It reads the review log and nothing else of the plugin: the page, its
+stylesheet and its script, comments stripped, sit in the generated section below as PAGE_DEFAULT
+and PAGE_CDN. scripts/build_page.py writes that section from dashboard_template.html,
+dashboard.css and dashboard.js. This script only ever replaces the data block between the
+sentinels. Nothing here generates HTML, so the dashboard cannot drift between runs.
 
-The layout is split in three: dashboard_template.html is the shell (markup, data block, guard),
-and dashboard.css and dashboard.js are the code. Both files are inlined by default, because the chat widget never
-runs a <script src> written in the page. --inline says the same and changes nothing. --cdn is
-the opt-in: a pinned tag stays a CDN tag. It is off by default and not for a normal run. The
-flag is never stored.
+A normal run publishes PAGE_DEFAULT, which carries the stylesheet and script inline, because the
+chat widget never runs a <script src> written in the page. --inline says the same and changes
+nothing. --cdn is the opt-in: it publishes PAGE_CDN, where a pinned tag stays a CDN tag. It is off
+by default and not for a normal run. The flag is never stored.
 
 Usage:  python3 publish_dashboard.py [--cdn] [--inline] [<output path>]
 """
@@ -31,7 +32,6 @@ if not os.path.exists(LOG) and os.path.exists(_LEGACY):
         os.rename(_LEGACY, LOG)
     except OSError:
         LOG = _LEGACY  # cloud-synced folders can refuse the move; keep working
-TPL = os.path.join(HERE, "dashboard_template.html")
 # --cdn is a flag for this one run and is never stored. --inline is accepted and is the default.
 CDN = "--cdn" in sys.argv[1:]
 _ARGS = [a for a in sys.argv[1:] if a not in ("--cdn", "--inline")]
@@ -39,29 +39,13 @@ OUT = _ARGS[0] if _ARGS else os.path.join(HERE, "index.html")
 
 S, E = "/*__REVIEW_DATA__*/", "/*__END__*/"
 
-# The template is a *cache* in the workspace folder, refreshed by the skill's Step 0. When
-# that sync cannot run - the Cowork sandbox does not mount the plugin directory - the copy
-# here silently lags the installed plugin, and a missing feature reads as a design choice.
-# So the template carries a version marker and this script checks it.
-#
-# Abort, never warn. A template of another version than this script is a mixed set of copies.
-# The page it built used to ship with old wiring, so the run stops and the copies are refreshed.
-# The review itself is unaffected: its procedure ships in SKILL.md with the plugin.
+# The page is built into this file, as PAGE_DEFAULT and PAGE_CDN in the generated section below,
+# by scripts/build_page.py. This script is the whole run and reads no other asset file, so a stale
+# dashboard_template.html, dashboard.css or dashboard.js left beside it changes nothing, and the
+# page can never be of another version than the code that injects the data. Step 0 syncs this one
+# file. The review itself is unaffected: its procedure ships in SKILL.md with the plugin.
 #__END_SHARED:pub-log-migration__
-TEMPLATE_VERSION = "v21"
-
-#__SHARED:pub-version-check__
-def check_template_version(tpl):
-    m = re.search(r"layout template (v\d+)", tpl)
-    found = m.group(1) if m else None
-    if found == TEMPLATE_VERSION:
-        return
-    sys.exit("ABORT: the workspace copies are out of date. The dashboard template is %s and this "
-             "script expects %s, so the files come from different plugin versions and the page "
-             "would be wrong or would load code from the internet. No page was written. Copy the "
-             "plugin's asset files into the workspace folder again, all four of them, then publish "
-             "again." % (found or "unversioned", TEMPLATE_VERSION))
-#__END_SHARED:pub-version-check__
+TEMPLATE_VERSION = "v22"
 
 
 # The only three verdicts this review produces (Step 6 of SKILL.md). An unknown value used to
@@ -118,82 +102,625 @@ def cap_details(items):
             i["dcut"] = 1
 #__END_SHARED:pub-detail-cap__
 
-#__SHARED:pub-strip-comments__
-def strip_comments(tpl):
-    """Drop every comment from the published page except the two data sentinels.
 
-    The widget payload has to be read and reproduced whole, and comments are dead bytes in it
-    (Procore field run 2026-10-07: 101 KB render, ~45 KB template). The source template keeps
-    its comments. Run after the version check, which reads a marker held in a comment.
-    Three kinds go: HTML comments, whole-line // comments, and /* */ comments. End-of-line //
-    is not scanned: a // inside a URL string is not a comment, so the source keeps such
-    comments on their own lines. The /* */ scan reads quoted strings first and leaves them
-    whole, so a /* or // inside a string survives. The sentinels S and E are /* */ and stay.
-    """
-    tpl = re.sub(r"<!--.*?-->[ \t]*\n?", "", tpl, flags=re.S)
-    tpl = re.sub(r"^[ \t]*//[^\n]*\n", "", tpl, flags=re.M)
+#__BUILT:page__
+# Generated by scripts/build_page.py from dashboard_template.html, dashboard.css and dashboard.js.
+# Edit those three files, then run `python3 scripts/shared_blocks.py --sync`. Never edit this section.
+PAGE_DEFAULT = r'''<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>NetSuite approval queue</title>
+<script>
+(function(){
+var TRUNC="This dashboard did not render completely — part of the page was lost on the way to "+
+  "the screen, so items may be missing. Do not act on anything below. Ask Claude to show the "+
+  "dashboard again.";
+var CDN="The dashboard's code could not load from the internet (cdn.jsdelivr.net), so nothing "+
+  "below is drawn. Do not act on this page. Ask Claude to show the dashboard again.";
+var CODE="The dashboard code failed to finish loading, so nothing below is drawn. Do not act on "+
+  "this page. Ask Claude to show the dashboard once more. If this banner shows again, tell "+
+  "Claude that the dashboard code did not finish loading.";
+var shown=[],settled=0,failed=0,armed=0,decided=0,timer=0,okv,kind="";
+function tags(){return document.querySelectorAll("[data-dash]")}
+function hide(on){var w=document.querySelector(".wrap");if(w)w.style.display=on?"none":""}
+function say(m,gone){
+  var w=document.createElement("div");
+  w.style.cssText="position:sticky;top:0;z-index:999;background:#a32d2d;color:#fff;padding:12px 16px;"+
+    "font:500 14px/1.45 -apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif";
+  w.textContent=m;
+  document.body.insertBefore(w,document.body.firstChild);
+  shown.push(w);
+  kind=m;
+  if(gone)hide(1);
+}
+function allIn(){var n=tags().length;return n>0&&settled>=n&&!failed}
+function sync(){
+  var whole=!!document.getElementById("__complete"),ok=whole&&!!window.__dashOK;
+  if(decided){
+    if(ok&&shown.length){while(shown.length)document.body.removeChild(shown.pop());hide(0)}
+    else if(!ok&&whole&&kind===CDN&&allIn()){shown[0].textContent=kind=CODE}
+    return;
+  }
+  decided=1;
+  clearTimeout(timer);
+  if(!whole)say(TRUNC,0);
+  else if(!ok)say(tags().length&&!allIn()?CDN:CODE,1);
+}
+function start(){
+  var n=tags().length;
+  armed=1;
+  if(!document.getElementById("__complete")||failed||allIn())setTimeout(sync,0);
+  else timer=setTimeout(sync,n?8000:1500);
+}
+window.__dashSettle=function(bad){
+  settled++;
+  if(bad)failed=1;
+  if(armed&&(bad||settled>=tags().length))setTimeout(sync,0);
+};
+try{Object.defineProperty(window,"__dashOK",{configurable:true,
+  get:function(){return okv},set:function(v){okv=v;if(decided)sync()}})}catch(e){}
+if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",start);else start();
+})();
+</script>
+<style>
+:root{--dash-css:1;color-scheme:light dark;--ink:#141413;--surf:#f6f5f2;--sunk:#f1f0ec;--ctl:#c9c8c2;--ctl2:#9a9992;--ctl-on:#eceae4;--inv:#ffffff;--ink-hi:#000000;--ink2:#5f5e5a;--ink3:#8a8983;--line:#e5e4df;--bg:#faf9f7;--card:#ffffff;--ok-bg:#eaf3ea;--ok-fg:#1f6b33;--ok-line:#bcd9c1;--bad-bg:#fceceb;--bad-fg:#a32d2d;--bad-line:#eec4c2;--warn-bg:#fbf1dd;--warn-fg:#8a5a0b;--warn-line:#ecd7ae;--acc-bg:#e9f0fa;--acc-fg:#1a5da8;--acc-line:#bcd2ee;--r:9px;--r2:14px;--sh1:0 1px 2px rgba(20,20,19,.04),0 4px 14px rgba(20,20,19,.05);--sh2:0 2px 6px rgba(20,20,19,.05),0 10px 28px rgba(20,20,19,.09);--sh3:0 -1px 6px rgba(20,20,19,.03),0 12px 34px rgba(20,20,19,.16);--ring:rgba(20,20,19,.05)}
+*{box-sizing:border-box}
+body{margin:0;padding:22px 20px;background:var(--bg);color:var(--ink);font:400 15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}
+.wrap{max-width:980px;margin:0 auto}
+h1{font-size:24px;font-weight:650;letter-spacing:-.015em;line-height:1.2;margin:0}
+.sub{font-size:13px;color:var(--ink2);margin:4px 0 0}
+.pill{font-size:12px;font-weight:550;padding:4px 11px;border-radius:999px;white-space:nowrap;box-shadow:inset 0 0 0 1px var(--ring)}
+.top{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.top>div:first-child{flex:1 1 300px;min-width:0}
+.fresh{font-size:12.5px;color:var(--ink2);margin:8px 0 0}
+.fresh.stale{color:var(--warn-fg);font-weight:500}
+button.primary{background:var(--ink);border-color:var(--ink);color:var(--inv);font-size:13px;font-weight:550;padding:9px 16px;border-radius:10px}
+button.primary:hover{background:var(--ink-hi);border-color:var(--ink-hi)}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:10px;margin:14px 0 16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:13px 15px 14px;box-shadow:var(--sh1)}
+.card .l{font-size:11px;font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--ink3)}
+.card .v{font-size:26px;font-weight:650;letter-spacing:-.02em;line-height:1.15;margin-top:4px;font-variant-numeric:tabular-nums}
+.card .v .of{font-size:13px;font-weight:500;letter-spacing:0;color:var(--ink3)}
+.row{background:var(--card);border:1px solid var(--line);border-left:3px solid var(--ctl);border-radius:var(--r2);padding:14px 18px 13px 16px;margin-bottom:10px;box-shadow:var(--sh1);transition:box-shadow .18s ease,border-color .18s ease}
+.row:hover{box-shadow:var(--sh2)}
+.row.vclear{border-left-color:var(--ok-line)}
+.row.vhist{border-left-color:var(--warn-fg)}
+.row.vflag{border-left-color:var(--bad-fg)}
+.rh{display:flex;align-items:baseline;gap:9px;flex-wrap:wrap}
+.doc{font-size:15px;font-weight:600;flex:1;min-width:130px}
+.amt{font-size:15px;font-weight:650;font-variant-numeric:tabular-nums}
+.ven{font-size:12.5px;color:var(--ink2);margin:5px 0 0}
+.vlab{font-weight:650;letter-spacing:.07em;text-transform:uppercase}
+.head{font-size:14px;font-weight:500;margin:8px 0 0;max-width:90ch}
+ul.f{margin:6px 0 0;padding-left:16px;font-size:12.5px;color:var(--ink2);line-height:1.6;font-variant-numeric:tabular-nums;max-width:90ch}
+ul.f li{margin:1px 0}
+.po{font-size:12.5px;color:var(--ink2);background:var(--surf);border-left:2px solid transparent;padding:9px 13px;border-radius:8px;margin:10px 0 0;font-variant-numeric:tabular-nums}
+.pwarn{margin:9px 0 0;padding-top:9px;border-top:1px solid var(--warn-line);color:var(--warn-fg)}
+.pwarn .lbl{display:block;font-weight:650;letter-spacing:.07em;text-transform:uppercase;margin-bottom:2px}
+.pwarn .txt{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.pwarn .txt.open{display:block}
+.att{color:var(--ink3)}
+.pwarn .more{font-weight:500;font-size:11.5px;line-height:1.2;font-family:inherit;background:none;border:0;padding:4px 0 0;color:var(--warn-fg);text-decoration:underline;cursor:pointer}
+.po.unlinked{border-left-color:var(--warn-line);background:var(--warn-bg)}
+.po.failed{border-left:2px dashed var(--ctl2);background:transparent;box-shadow:inset 0 0 0 1px var(--line)}
+.polink{font-weight:650;letter-spacing:.07em;text-transform:uppercase}
+.det{font-size:13px;color:var(--ink2);line-height:1.7;margin:10px 0 0;display:none}
+.acts{display:flex;gap:8px;align-items:center;margin-top:11px;padding-top:10px;border-top:1px solid var(--line);flex-wrap:wrap}
+.acts a{font-size:12.5px;color:var(--ink2);text-decoration:none}
+.acts a:hover{color:var(--ink);text-decoration:underline}
+button{font-weight:500;font-size:12.5px;line-height:1.2;font-family:inherit;padding:7px 13px;background:transparent;border:1px solid var(--ctl);border-radius:var(--r);color:var(--ink);cursor:pointer;transition:background .15s ease,border-color .15s ease,color .15s ease}
+button:hover{background:var(--sunk);border-color:var(--ctl2)}
+button:focus-visible{outline:2px solid var(--acc-fg);outline-offset:2px}
+input[type=text]{width:100%;font-weight:400;font-size:13px;font-family:inherit;padding:8px 11px;border:1px solid var(--ctl);border-radius:var(--r);margin-top:10px;background:var(--card);color:var(--ink)}
+input[type=text]:focus{border-color:var(--acc-fg);outline:2px solid var(--acc-bg)}
+a{color:var(--acc-fg);text-decoration:none;font-size:12.5px}
+a:hover{text-decoration:underline}
+.topright{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:flex-end}
+.note{font-size:12.5px;color:var(--ink3);margin:6px 0 0}
+.banner{border-radius:var(--r2);padding:12px 15px;margin-bottom:14px;font-size:13.5px}
+.empty{text-align:center;padding:42px 20px;color:var(--ink2);font-size:14px;background:var(--card);border:1px dashed var(--ctl);border-radius:var(--r2)}
+h2{font-size:15px;font-weight:600;margin:22px 0 0}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.toolbar{display:flex;gap:8px 10px;align-items:center;flex-wrap:wrap;background:var(--card);border:1px solid var(--line);border-radius:var(--r2);padding:11px 13px;margin:16px 0 0;box-shadow:var(--sh1)}
+.fgrp{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;flex:0 0 auto}
+.tbl{font-size:12px;font-weight:550;color:var(--ink3)}
+select{font-weight:500;font-size:12.5px;line-height:1.2;font-family:inherit;padding:7px 26px 7px 10px;border:1px solid var(--ctl);border-radius:var(--r);background:var(--card) url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5L6 8l3.5-3.5' fill='none' stroke='%235f5e5a' stroke-width='1.4'/%3E%3C/svg%3E") no-repeat right 8px center/11px;color:var(--ink);cursor:pointer;-webkit-appearance:none;appearance:none;transition:border-color .15s ease}
+select:hover{border-color:var(--ctl2)}
+select.act{border-color:var(--acc-line);background-color:var(--acc-bg);color:var(--acc-fg)}
+input.search{width:auto;flex:1;min-width:130px;margin-top:0;font-size:12.5px;padding:7px 11px}
+.chip{font-size:12px;font-weight:550;padding:5px 12px;border-radius:999px;background:var(--sunk);color:var(--ink2);cursor:pointer;border:1px solid transparent;transition:background .15s ease,color .15s ease}
+.chip:hover{background:var(--ctl-on)}
+.chip.on{background:var(--acc-bg);color:var(--acc-fg);border-color:var(--acc-line)}
+.hid{font-size:12.5px;color:var(--warn-fg);margin:9px 0 0}
+.wrap{position:relative}
+#bandsen{position:absolute;top:0;left:0;width:1px;height:100%;pointer-events:none}
+#bandsen i{display:block;width:1px}
+#floathdr{position:absolute;left:0;right:0;z-index:6;display:none}
+.floatbar{display:flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:var(--r2);padding:9px 13px;box-shadow:var(--sh2)}
+.floatbar .fc{font-size:12.5px;color:var(--ink2);font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.floatbar .fsp{flex:1;min-width:8px}
+.floatbar button{white-space:nowrap}
+@media (prefers-color-scheme:dark){:root{--ink:#eceae4;--ink2:#a6a49d;--ink3:#9a978d;--line:#35342f;--bg:#191816;--card:#22201d;--surf:#272521;--sunk:#2d2a26;--ctl:#46433d;--ctl2:#6b6860;--ctl-on:#37342e;--inv:#191816;--ink-hi:#ffffff;--ok-bg:#16301d;--ok-fg:#79c78c;--ok-line:#2b5436;--bad-bg:#381d1b;--bad-fg:#ef8b84;--bad-line:#61302c;--warn-bg:#31260f;--warn-fg:#dfb25e;--warn-line:#57431e;--acc-bg:#16283c;--acc-fg:#7db3ed;--acc-line:#2a4868;--sh1:0 1px 2px rgba(0,0,0,.25),0 4px 14px rgba(0,0,0,.28);--sh2:0 2px 6px rgba(0,0,0,.3),0 10px 28px rgba(0,0,0,.38);--sh3:0 -1px 6px rgba(0,0,0,.25),0 12px 34px rgba(0,0,0,.5);--ring:rgba(255,255,255,.07)}
+select{background-image:url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5L6 8l3.5-3.5' fill='none' stroke='%23a6a49d' stroke-width='1.4'/%3E%3C/svg%3E")}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h2 class="sr">NetSuite approval queue dashboard. Each item pending your approval is listed with its verdict from the last review, its aging, and the funding purchase order context. The page is a read-only review; it carries no decision controls.</h2>
 
-    def block(m):
-        if m.group(1) or m.group(0) in (S, E):
-            return m.group(0)
-        return "\0"
+<div class="top">
+  <div>
+    <h1>Approval queue</h1>
+    <p class="sub" id="sub">…</p>
+  </div>
+  <div class="topright">
+    <span class="pill" id="conn" style="background:var(--warn-bg);color:var(--warn-fg)">Snapshot</span>
+    <button class="primary" onclick="sendRun()">Re-run the check now ↗</button>
+  </div>
+</div>
+<p class="fresh" id="freshtext"></p>
 
-    tpl = re.sub(r"""("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|/\*.*?\*/""", block, tpl, flags=re.S)
-    tpl = re.sub(r"^[ \t]*\0[ \t]*\n", "", tpl, flags=re.M)
-    return tpl.replace("\0", "")
-#__END_SHARED:pub-strip-comments__
+<div class="cards" id="cards"></div>
 
-#__SHARED:pub-assets__
-# The shell names its stylesheet and script with a data-dash tag each. Every run inlines the
-# asset bytes by default, pinned shell or not: the chat widget never runs a <script src> written
-# in the page, so a CDN tag fails there. A pinned tag stays a CDN tag only when this run passed
-# --cdn, and an unpinned tag (a __PIN_ token left in it) is inlined even then.
-ASSET_TAG = re.compile(r'<link\b[^>]*\bdata-dash="css"[^>]*>'
-                       r'|<script\b[^>]*\bdata-dash="js"[^>]*></script>')
+<div class="toolbar">
+  <span class="fgrp"><span class="tbl">Sort</span>
+    <select id="fSort" onchange="setView('sort',this.value)">
+      <option value="newest">Newest first</option>
+      <option value="oldest">Oldest first</option>
+      <option value="verdict">Verdict — flagged first</option>
+      <option value="amtDesc">$ descending</option>
+      <option value="amtAsc">$ ascending</option>
+      <option value="vendor">Vendor A–Z</option>
+    </select></span>
+  <span class="fgrp"><span class="tbl">Type</span>
+    <select id="fType" onchange="setView('type',this.value)"></select></span>
+  <span class="fgrp"><span class="tbl">Vendor</span>
+    <select id="fVendor" onchange="setView('vendor',this.value)"></select></span>
+  <input class="search" id="fQ" type="text" placeholder="Search document, vendor, id…" oninput="setView('q',this.value)">
+  <span class="chip" id="fReset" onclick="resetView()">Reset</span>
+</div>
+
+<div id="bandsen" aria-hidden="true"></div>
+<div id="floathdr" aria-hidden="true"></div>
+
+<div id="banners"></div>
+
+<div id="rows"></div>
+
+<p class="note" style="margin-top:22px">Verdicts are written by the netsuite-approval-double-check skill. This page is a snapshot and never queries NetSuite by itself. A verdict is a recommendation; every approval is still made in NetSuite by you.</p>
+</div>
+
+<script>
+var REVIEW=/*__REVIEW_DATA__*/{"lastRun":"","items":[]}/*__END__*/;
+</script>
+<script>
+var ACCT="";
+ACCT=(REVIEW.config&&REVIEW.config.account)||"";
 
 
-def fill_assets(tpl, inline):
-    """Replace each unpinned (or, with `inline`, every) asset tag by the asset's own bytes.
-    A run passes inline=True unless it asked for --cdn, so a pinned tag stays only on --cdn.
+var VKEY="ns_view_v2", OLDVKEY="ns_view_v1";
+var DEFV={sort:"newest",type:"all",vendor:"all",q:""};
+var view=Object.assign({},DEFV);
+try{
+  var sv=JSON.parse(localStorage.getItem(VKEY)||"null");
+  if(!sv){var old=JSON.parse(localStorage.getItem(OLDVKEY)||"null");
+          if(old){sv=Object.assign({},old); delete sv.sort}}
+  if(sv)view=Object.assign(view,sv);
+}catch(e){}
+function saveView(){try{localStorage.setItem(VKEY,JSON.stringify(view))}catch(e){}}
+function setView(k,v){
+  view[k]=v; saveView(); render();
+  if(k==="q"){var e=document.getElementById("fQ"); if(e){e.focus(); e.setSelectionRange(e.value.length,e.value.length)}}
+}
+function resetView(){view=Object.assign({},DEFV);saveView();render()}
+function viewActive(){return view.type!=="all"||view.vendor!=="all"||!!view.q}
 
-    The bytes are the same dashboard.css and dashboard.js a pin serves, with the same comment
-    strip the shell gets, because an inlined page passes through a turn like any other. The
-    CDN copy is served unstripped, as pinned. A missing asset aborts: a workspace copy that
-    lags the plugin is stale, and a page with no code is worse than no page.
-    """
-    def one(m):
-        kind = "css" if m.group(0).startswith("<link") else "js"
-        if "__PIN_" not in m.group(0) and not inline:
-            return m.group(0)
-        name = "dashboard." + kind
-        try:
-            with open(os.path.join(HERE, name), encoding="utf-8") as fh:
-                body = strip_comments(fh.read())
-        except OSError:
-            sys.exit("ABORT: %s is missing beside this script. Step 0 copies it from the plugin "
-                     "assets. Restore it from there and retry." % name)
-        tag = "style" if kind == "css" else "script"
-        return "<%s>\n%s</%s>" % (tag, body if body.endswith("\n") else body + "\n", tag)
+function applyView(list){
+  var q=(view.q||"").toLowerCase().trim();
+  var out=list.filter(function(r){
+    var i=r.it;
+    if(view.type!=="all"   && i.type!==view.type)return false;
+    if(view.vendor!=="all" && i.vendor!==view.vendor)return false;
+    if(q){
+      var hay=(i.doc+" "+i.vendor+" "+i.type+" "+(i.id||"")+" "+i.head).toLowerCase();
+      if(hay.indexOf(q)<0)return false;
+    }
+    return true;
+  });
+  var s=view.sort;
+  out.sort(function(a,b){
+    var ai=a.it, bi=b.it;
+    var ad=ageDaysRaw(ai.trandate), bd=ageDaysRaw(bi.trandate);
+    function bydate(oldestFirst){
+      if(ad==null&&bd==null)return 0;
+      if(ad==null)return 1;
+      if(bd==null)return -1;
+      return oldestFirst?bd-ad:ad-bd;
+    }
+    switch(s){
+      case "oldest":  return bydate(true) || (ai.id||0)-(bi.id||0);
+      case "amtDesc": return (bi.amt||0)-(ai.amt||0);
+      case "amtAsc":  return (ai.amt||0)-(bi.amt||0);
+      case "vendor":  return String(ai.vendor).localeCompare(String(bi.vendor),undefined,{numeric:true}) ||
+                             (bi.amt||0)-(ai.amt||0);
+      case "verdict": var o={flagged:0,"history-open":1,clear:2};
+                      return (o[a.c.state]-o[b.c.state]) || (bi.amt||0)-(ai.amt||0);
+      default:        return bydate(false) || (bi.id||0)-(ai.id||0);
+    }
+  });
+  return out;
+}
 
-    return ASSET_TAG.sub(one, tpl)
-#__END_SHARED:pub-assets__
+function fillFilters(rows){
+  function counts(arr,key){var o={};arr.forEach(function(r){var v=r.it[key];o[v]=(o[v]||0)+1});return o}
+  function opts(vals,cts,cur){
+    return '<option value="all">All</option>'+vals.map(function(v){
+      return '<option value="'+esc(v)+'"'+(v===cur?' selected':'')+'>'+esc(v)+' ('+cts[v]+')</option>'}).join("");
+  }
+  var types=[]; rows.forEach(function(r){if(types.indexOf(r.it.type)<0)types.push(r.it.type)}); types.sort();
+  var tSel=document.getElementById("fType");
+  tSel.innerHTML=opts(types,counts(rows,"type"),view.type);
+  if(types.indexOf(view.type)<0 && view.type!=="all"){view.type="all";tSel.value="all"}
+
+  var scope = view.type==="all" ? rows : rows.filter(function(r){return r.it.type===view.type});
+  var vends=[]; scope.forEach(function(r){if(vends.indexOf(r.it.vendor)<0)vends.push(r.it.vendor)});
+  vends.sort(function(a,b){return String(a).localeCompare(String(b),undefined,{numeric:true})});
+  var vSel=document.getElementById("fVendor");
+  vSel.innerHTML=opts(vends,counts(scope,"vendor"),view.vendor);
+  if(vends.indexOf(view.vendor)<0 && view.vendor!=="all"){view.vendor="all";vSel.value="all"}
+
+  document.getElementById("fSort").value=view.sort;
+  var qEl=document.getElementById("fQ"); if(qEl.value!==view.q)qEl.value=view.q;
+  tSel.className=view.type!=="all"?"act":"";
+  vSel.className=view.vendor!=="all"?"act":"";
+  document.getElementById("fReset").className="chip"+(viewActive()||view.sort!==DEFV.sort?" on":"");
+}
+
+var money=function(n){return Math.abs(n).toLocaleString("en-US",{style:"currency",currency:"USD",minimumFractionDigits:2})};
+function compactMoney(n){
+  n=Math.abs(n||0);
+  if(n<1000)return "$"+Math.round(n);
+  var k=Math.round(n/1000);
+  if(k>=1000)return "$"+(Math.round(n/1e5)/10)+"m";
+  return "$"+k.toLocaleString()+"k";
+}
+function parseNsDate(s){if(!s)return null;var p=String(s).split("/");if(p.length!==3)return null;return new Date(+p[2],+p[0]-1,+p[1])}
+function ageDaysRaw(s){var d=parseNsDate(s);if(!d)return null;return Math.floor((Date.now()-d.getTime())/86400000)}
+function ageDays(s){var a=ageDaysRaw(s);return a==null?null:Math.max(0,a)}
+function esc(s){return String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")}
+function nav(a){
+  if(window.openLink){try{window.openLink(a.href);return false}catch(e){}}
+  return true
+}
+function recUrl(id){return "https://"+ACCT+".app.netsuite.com/app/accounting/transactions/transaction.nl?id="+id}
+
+
+function ageOfRun(){var t=new Date(REVIEW.lastRunISO).getTime();if(isNaN(t))return null;return Math.max(0,Math.round((Date.now()-t)/60000))}
+function ageText(){var m=ageOfRun();if(m==null)return "";
+  if(m<2)return "just now"; if(m<60)return m+" minutes ago";
+  var h=Math.round(m/60); if(h<24)return h+" hour"+(h>1?"s":"")+" ago";
+  var d=Math.round(h/24); return d+" day"+(d>1?"s":"")+" ago";}
+
+function classify(it){return{state:it.verdict,stale:true}}
+
+var STALE_NOTE=" — this snapshot is getting old. NetSuite may have moved on; re-run before acting on anything below.";
+function freshTick(){
+  var stale=isStale();
+  var ft=document.getElementById("freshtext");
+  ft.className="fresh"+(stale?" stale":"");
+  ft.innerHTML='Reviewed '+ageText()+' · '+esc(REVIEW.lastRun)+(stale?STALE_NOTE:'');
+  var conn=document.getElementById("conn");
+  conn.textContent=stale?"Snapshot · "+ageText():"Snapshot · fresh";
+  conn.style.background=stale?"var(--bad-bg)":"var(--ok-bg)";
+  conn.style.color=stale?"var(--bad-fg)":"var(--ok-fg)";
+}
+function isStale(){var m=ageOfRun();return m!=null&&m>180}
+function trimMores(){
+  var t=document.querySelectorAll(".pwarn .txt");
+  for(var i=0;i<t.length;i++){
+    var b=t[i].parentNode.querySelector(".more");
+    if(b)b.style.display=(t[i].scrollHeight>t[i].clientHeight+1)?"":"none";
+  }
+}
+function render(){
+  var rows=REVIEW.items.map(function(it){return{it:it,c:classify(it)}});
+
+  var pending=rows.length;
+  var clear=rows.filter(function(r){return r.c.state==="clear"}).length;
+  var hist=rows.filter(function(r){return r.c.state==="history-open"}).length;
+  var flagged=rows.filter(function(r){return r.c.state==="flagged"}).length;
+  var total=rows.reduce(function(s,r){return s+r.it.amt},0);
+  var ages=rows.map(function(r){return ageDays(r.it.trandate)}).filter(function(a){return a!=null});
+  var oldest=ages.length?Math.max.apply(null,ages):0;
+
+  document.getElementById("sub").textContent=pending+" pending your approval";
+  freshTick();
+
+  var b="";
+  document.getElementById("banners").innerHTML=b;
+
+  fillFilters(rows);
+  var vrows=applyView(rows), hidden=rows.length-vrows.length;
+
+  var vClear=vrows.filter(function(r){return r.c.state==="clear"}).length;
+  var vHist=vrows.filter(function(r){return r.c.state==="history-open"}).length;
+  var vFlagged=vrows.filter(function(r){return r.c.state==="flagged"}).length;
+  var vTotal=vrows.reduce(function(s,r){return s+r.it.amt},0);
+  var vAges=vrows.map(function(r){return ageDays(r.it.trandate)}).filter(function(a){return a!=null});
+  var vOldest=vAges.length?Math.max.apply(null,vAges):0;
+
+  window.__vsum=(hidden>0?vrows.length+" of "+rows.length+" shown":rows.length+" pending")+
+                (vFlagged?" · "+vFlagged+" flagged":"")+(vHist?" · "+vHist+" history open":"");
+
+  document.getElementById("cards").innerHTML=
+   cd("Clear",ofTotal(vClear,clear),"var(--ok-fg)")+
+   cd("History open",ofTotal(vHist,hist),"var(--warn-fg)")+
+   cd("Flagged",ofTotal(vFlagged,flagged),"var(--bad-fg)")+
+   cd("Oldest",ofTotal(vOldest?vOldest+"d":"–",oldest?oldest+"d":"–"))+
+   cd("In queue",ofTotal(total?compactMoney(vTotal):"$0",total?compactMoney(total):"$0"));
+
+  var body="";
+  vrows.forEach(function(r){body+=itemRow(r.it,r.c)});
+  document.getElementById("rows").innerHTML=
+   (hidden>0?'<p class="hid">'+hidden+' item'+(hidden>1?'s':'')+' hidden by the current filter. <a href="#" onclick="resetView();return false">Show everything</a></p>':"")+
+   (body||'<div class="empty">'+(viewActive()?"No items match this filter.":"Nothing pending your approval right now.")+'</div>');
+
+  floatPaint();
+  trimMores();
+}
+function ofTotal(v,t){return String(v)===String(t)?String(t)
+  :v+'<span class="of"> of '+t+'</span>'}
+function cd(l,v,col){return '<div class="card"><div class="l">'+l+'</div><div class="v"'+(col?' style="color:'+col+'"':'')+'>'+v+'</div></div>'}
+
+function poLine(it){
+  if(!it.poRef&&!it.poLink)return "";
+  var st=it.poLink||"", lab, col="";
+  if(st==="linked")        lab="Applied to "+esc(it.poRef);
+  else if(st==="unlinked"){lab="No PO applied in NetSuite"+(it.poRef?" \u00b7 record names "+esc(it.poRef):"");col="var(--warn-fg)"}
+  else if(st==="failed")  {lab="PO linkage could not be read \u00b7 not checked";col="var(--warn-fg)"}
+  else                     lab=esc(it.poRef);
+  return '<span class="polink"'+(col?' style="color:'+col+'"':'')+'>'+lab+'</span><br>';
+}
+
+function itemRow(it,c2){
+  var k=it.key!=null?it.key:it.id;
+  var cls="row";
+  var a=ageDays(it.trandate);
+  var st=c2.state, vc, vt, vk;
+  if(st==="flagged"){vc="var(--bad-fg)";vt="Flagged";vk=" vflag"}
+  else if(st==="history-open"){vc="var(--warn-fg)";vt="History open";vk=" vhist"}
+  else if(st==="clear"){vc="var(--ok-fg)";vt="Clear";vk=" vclear"}
+  else{vc="var(--bad-fg)";vt="Unknown";vk=" vflag"}
+  var vlab='<span class="vlab" style="color:'+vc+'">'+vt+'</span> · ';
+  var h='<div class="'+cls+vk+'" id="row'+k+'">'+
+  '<div class="rh">'+
+  '<span class="doc">'+esc(it.type)+' · '+esc(it.doc)+'</span>'+
+  '<span class="amt">'+money(it.amt)+'</span></div>'+
+  '<p class="ven">'+vlab+esc(it.vendor)+(a!=null?' <span style="color:'+(a>14?"var(--bad-fg)":"var(--ink3)")+'">· '+a+' days pending'+(a>14?' · over 14d':'')+'</span>':'')+'</p>';
+  h+='<p class="head">'+esc(it.head)+'</p>'+
+  '<ul class="f">'+it.facts.map(function(f){return '<li>'+esc(f)+'</li>'}).join("")+'</ul>'+
+  '<div class="po'+(it.poLink==="unlinked"?" unlinked":it.poLink==="failed"?" failed":"")+'">'+poLine(it)+esc(it.po)+
+  (it.poWarn?'<div class="pwarn"><span class="lbl">Worth clearing separately</span>'+
+   (c2.state==="history-open"
+     ?'<span class="full" id="pw'+k+'">'+esc(it.poWarn)+'</span></div>'
+     :'<span class="txt" id="pw'+k+'">'+esc(it.poWarn)+'</span>'+
+      '<button class="more" onclick="pwtog('+k+',this)">more</button></div>'):'')+'</div>'+
+  '<p class="det" id="det'+k+'">'+esc(it.detail)+
+   (it.dcut?' <a href="#" onclick="fullDetail('+k+');return false">Full detail ↗</a>':'')+
+   (it.att?'<br><span class="att">Read: '+esc(it.att)+'</span>':'')+'</p>'+
+  '<div class="acts">'+
+  '<span style="flex:1"></span>'+
+  '<a href="#" onclick="tog('+k+',this);return false">Show detail</a>'+
+  (it.id?'<a href="'+recUrl(it.id)+'" target="_blank" rel="noopener" onclick="return nav(this)">Open record</a>':'')+
+  '</div>';
+  return h+'</div>'
+}
+
+function pwtog(id,btn){var t=document.getElementById("pw"+id);if(!t)return;
+  var open=t.className.indexOf("open")>=0;
+  t.className=open?"txt":"txt open";btn.textContent=open?"more":"less"}
+function tog(id,btn){var d=document.getElementById("det"+id);var open=d.style.display==="block";d.style.display=open?"none":"block";btn.textContent=open?"Show detail":"Hide detail"}
+function fullDetail(k){var it=null;
+  for(var i=0;i<REVIEW.items.length;i++){var x=REVIEW.items[i];if((x.key!=null?x.key:x.id)==k){it=x;break}}
+  if(it)say("Show me the full detail text for NetSuite "+it.type+" "+it.doc+" (id "+it.id+") exactly as it is written in the review log. Read-only: quote it and change nothing.")}
+function sendRun(){say("Run my NetSuite approval check now")}
+function say(t){if(window.sendPrompt)window.sendPrompt(t)}
+
+var BAND_TILE=100, BAND_MIN=140, bandSeen=new Map(), bandIO=null, bandH=-1;
+
+function bandBuild(){
+  var sen=document.getElementById("bandsen");
+  if(!sen||!window.IntersectionObserver)return;
+  var h=sen.clientHeight;
+  if(h===bandH)return;
+  bandH=h;
+  if(bandIO)bandIO.disconnect();
+  bandSeen.clear();
+  sen.innerHTML="";
+  var n=Math.max(1,Math.ceil(h/BAND_TILE));
+  for(var k=0;k<n;k++){
+    var t=document.createElement("i");
+    t.style.height=(k===n-1?Math.max(1,h-k*BAND_TILE):BAND_TILE)+"px";
+    sen.appendChild(t);
+  }
+  var th=[]; for(var i=0;i<=20;i++)th.push(i/20);
+  bandIO=new IntersectionObserver(bandSaw,{threshold:th});
+  for(var j=0;j<sen.children.length;j++)bandIO.observe(sen.children[j]);
+}
+
+function bandSaw(es){
+  es.forEach(function(e){
+    if(e.isIntersecting&&e.intersectionRect.height>0)bandSeen.set(e.target,e.intersectionRect);
+    else bandSeen.delete(e.target);
+  });
+  var top=Infinity,bot=-Infinity;
+  bandSeen.forEach(function(r){if(r.top<top)top=r.top; if(r.bottom>bot)bot=r.bottom});
+  bandPlace(top===Infinity?null:top,bot);
+}
+
+function bandPlace(top,bot){
+  var fh=document.getElementById("floathdr"), tb=document.querySelector(".toolbar"),
+      wrap=document.querySelector(".wrap");
+  if(!fh||!tb||!wrap)return;
+  if(top==null||bot-top<BAND_MIN){fh.style.display="none";return}
+  if(tb.getBoundingClientRect().bottom>=top){fh.style.display="none";return}
+  fh.style.top=Math.round(top-wrap.getBoundingClientRect().top+10)+"px";
+  fh.style.display="block";
+}
+
+function toFilters(){
+  var t=document.querySelector(".toolbar");
+  if(t)t.scrollIntoView({block:"start"});
+}
+
+function floatPaint(){
+  var fh=document.getElementById("floathdr");
+  if(!fh)return;
+  fh.innerHTML='<div class="floatbar">'+
+    '<span class="fc">'+esc(window.__vsum||"")+'</span>'+
+    '<span class="fsp"></span>'+
+    '<button tabindex="-1" onclick="toFilters()">Filters ↑</button></div>';
+}
+
+if(window.ResizeObserver){
+  new ResizeObserver(function(){bandBuild()}).observe(document.querySelector(".wrap"));
+} else { bandBuild(); }
+render();
+setInterval(freshTick, 60000);
+function dashProbe(){window.__dashOK=!!getComputedStyle(document.documentElement).getPropertyValue("--dash-css").trim();return window.__dashOK}
+if(!dashProbe()){var dashLink=document.querySelector("link[data-dash]");if(dashLink)dashLink.addEventListener("load",dashProbe)}
+</script>
+<div id="__complete" hidden></div>
+</body>
+</html>
+'''
+PAGE_CDN = r'''<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>NetSuite approval queue</title>
+<script>
+(function(){
+var TRUNC="This dashboard did not render completely — part of the page was lost on the way to "+
+  "the screen, so items may be missing. Do not act on anything below. Ask Claude to show the "+
+  "dashboard again.";
+var CDN="The dashboard's code could not load from the internet (cdn.jsdelivr.net), so nothing "+
+  "below is drawn. Do not act on this page. Ask Claude to show the dashboard again.";
+var CODE="The dashboard code failed to finish loading, so nothing below is drawn. Do not act on "+
+  "this page. Ask Claude to show the dashboard once more. If this banner shows again, tell "+
+  "Claude that the dashboard code did not finish loading.";
+var shown=[],settled=0,failed=0,armed=0,decided=0,timer=0,okv,kind="";
+function tags(){return document.querySelectorAll("[data-dash]")}
+function hide(on){var w=document.querySelector(".wrap");if(w)w.style.display=on?"none":""}
+function say(m,gone){
+  var w=document.createElement("div");
+  w.style.cssText="position:sticky;top:0;z-index:999;background:#a32d2d;color:#fff;padding:12px 16px;"+
+    "font:500 14px/1.45 -apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif";
+  w.textContent=m;
+  document.body.insertBefore(w,document.body.firstChild);
+  shown.push(w);
+  kind=m;
+  if(gone)hide(1);
+}
+function allIn(){var n=tags().length;return n>0&&settled>=n&&!failed}
+function sync(){
+  var whole=!!document.getElementById("__complete"),ok=whole&&!!window.__dashOK;
+  if(decided){
+    if(ok&&shown.length){while(shown.length)document.body.removeChild(shown.pop());hide(0)}
+    else if(!ok&&whole&&kind===CDN&&allIn()){shown[0].textContent=kind=CODE}
+    return;
+  }
+  decided=1;
+  clearTimeout(timer);
+  if(!whole)say(TRUNC,0);
+  else if(!ok)say(tags().length&&!allIn()?CDN:CODE,1);
+}
+function start(){
+  var n=tags().length;
+  armed=1;
+  if(!document.getElementById("__complete")||failed||allIn())setTimeout(sync,0);
+  else timer=setTimeout(sync,n?8000:1500);
+}
+window.__dashSettle=function(bad){
+  settled++;
+  if(bad)failed=1;
+  if(armed&&(bad||settled>=tags().length))setTimeout(sync,0);
+};
+try{Object.defineProperty(window,"__dashOK",{configurable:true,
+  get:function(){return okv},set:function(v){okv=v;if(decided)sync()}})}catch(e){}
+if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",start);else start();
+})();
+</script>
+<link rel="stylesheet" data-dash="css" href="https://cdn.jsdelivr.net/gh/ssemwal-cdc/claude-sharables@1a1e32293d8d8a5bcf619ae89e04c57401b45cd4/plugins/netsuite-approval-review/skills/netsuite-approval-double-check/assets/dashboard.css" integrity="sha384-dykpP4TvTQHpKCJMx4Ah2o1HCv7jd8/is3hvp84bjTk2i9gmUVQsIlpIPawlj5mY" crossorigin="anonymous" onload="__dashSettle()" onerror="__dashSettle(1)">
+</head>
+<body>
+<div class="wrap">
+<h2 class="sr">NetSuite approval queue dashboard. Each item pending your approval is listed with its verdict from the last review, its aging, and the funding purchase order context. The page is a read-only review; it carries no decision controls.</h2>
+
+<div class="top">
+  <div>
+    <h1>Approval queue</h1>
+    <p class="sub" id="sub">…</p>
+  </div>
+  <div class="topright">
+    <span class="pill" id="conn" style="background:var(--warn-bg);color:var(--warn-fg)">Snapshot</span>
+    <button class="primary" onclick="sendRun()">Re-run the check now ↗</button>
+  </div>
+</div>
+<p class="fresh" id="freshtext"></p>
+
+<div class="cards" id="cards"></div>
+
+<div class="toolbar">
+  <span class="fgrp"><span class="tbl">Sort</span>
+    <select id="fSort" onchange="setView('sort',this.value)">
+      <option value="newest">Newest first</option>
+      <option value="oldest">Oldest first</option>
+      <option value="verdict">Verdict — flagged first</option>
+      <option value="amtDesc">$ descending</option>
+      <option value="amtAsc">$ ascending</option>
+      <option value="vendor">Vendor A–Z</option>
+    </select></span>
+  <span class="fgrp"><span class="tbl">Type</span>
+    <select id="fType" onchange="setView('type',this.value)"></select></span>
+  <span class="fgrp"><span class="tbl">Vendor</span>
+    <select id="fVendor" onchange="setView('vendor',this.value)"></select></span>
+  <input class="search" id="fQ" type="text" placeholder="Search document, vendor, id…" oninput="setView('q',this.value)">
+  <span class="chip" id="fReset" onclick="resetView()">Reset</span>
+</div>
+
+<div id="bandsen" aria-hidden="true"></div>
+<div id="floathdr" aria-hidden="true"></div>
+
+<div id="banners"></div>
+
+<div id="rows"></div>
+
+<p class="note" style="margin-top:22px">Verdicts are written by the netsuite-approval-double-check skill. This page is a snapshot and never queries NetSuite by itself. A verdict is a recommendation; every approval is still made in NetSuite by you.</p>
+</div>
+
+<script>
+var REVIEW=/*__REVIEW_DATA__*/{"lastRun":"","items":[]}/*__END__*/;
+</script>
+<script data-dash="js" src="https://cdn.jsdelivr.net/gh/ssemwal-cdc/claude-sharables@1a1e32293d8d8a5bcf619ae89e04c57401b45cd4/plugins/netsuite-approval-review/skills/netsuite-approval-double-check/assets/dashboard.js" integrity="sha384-kFdbsklNir4eR278ky6R00WS3DugnBSAb/bq0gEoY286GRctxAwABcmYIchuVFnm" crossorigin="anonymous" onload="__dashSettle()" onerror="__dashSettle(1)"></script>
+<div id="__complete" hidden></div>
+</body>
+</html>
+'''
+#__END_BUILT:page__
 
 
 def main():
     log = json.load(open(LOG, encoding="utf-8"))
-    tpl = open(TPL, encoding="utf-8").read()
-
-    # Stops the run, and writes no page, when the workspace copies are of different versions.
-    check_template_version(tpl)
-    tpl = strip_comments(tpl)
-
-    # The two asset files are filled in after the strip, and stripped the same way on their own, so
-    # an inlined page carries no more bytes than the single-file template did.
-    tpl = fill_assets(tpl, not CDN)
+    # The page is built into this file, comments already stripped. A normal run takes the
+    # default page, with its code inline. --cdn takes the page with the pinned tags.
+    tpl = PAGE_CDN if CDN else PAGE_DEFAULT
 
     if tpl.count(S) != 1 or tpl.count(E) != 1:
-        sys.exit("ABORT: template sentinels missing or duplicated. Do not "
-                 "regenerate the template - restore it and retry.")
+        sys.exit("ABORT: the page built into this script lacks its data block "
+                 "sentinels. Do not regenerate the page. Copy publish_dashboard.py from the plugin again and retry.")
 
     items, bad = [], []
     for tid, it in log.get("items", {}).items():

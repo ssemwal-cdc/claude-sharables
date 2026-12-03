@@ -120,6 +120,9 @@ function fixtures(tmp) {
     for (const f of ["publish_dashboard.py", "dashboard_template.html", "dashboard.css", "dashboard.js"])
       fs.copyFileSync(path.join(REPO, p.dir, f), path.join(work, f));
     pinForHarness(work, p);
+    // A built script carries its page in a section, so a shell the harness pinned goes in again.
+    if (fs.readFileSync(path.join(work, "publish_dashboard.py"), "utf8").includes("#__BUILT:page__"))
+      execFileSync("python3", [path.join(REPO, "scripts", "build_page.py"), work], { stdio: "pipe" });
     const items = p.label === "procore" ? pc : ns;
     const cfg = p.label === "procore" ? { company: "0", icrToolId: "0" }
                                       : { me: 42, account: "1", tool: "t" };

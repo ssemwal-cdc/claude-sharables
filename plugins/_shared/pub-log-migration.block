@@ -8,7 +8,6 @@ if not os.path.exists(LOG) and os.path.exists(_LEGACY):
         os.rename(_LEGACY, LOG)
     except OSError:
         LOG = _LEGACY  # cloud-synced folders can refuse the move; keep working
-TPL = os.path.join(HERE, "dashboard_template.html")
 # --cdn is a flag for this one run and is never stored. --inline is accepted and is the default.
 CDN = "--cdn" in sys.argv[1:]
 _ARGS = [a for a in sys.argv[1:] if a not in ("--cdn", "--inline")]
@@ -16,11 +15,8 @@ OUT = _ARGS[0] if _ARGS else os.path.join(HERE, "index.html")
 
 S, E = "/*__REVIEW_DATA__*/", "/*__END__*/"
 
-# The template is a *cache* in the workspace folder, refreshed by the skill's Step 0. When
-# that sync cannot run - the Cowork sandbox does not mount the plugin directory - the copy
-# here silently lags the installed plugin, and a missing feature reads as a design choice.
-# So the template carries a version marker and this script checks it.
-#
-# Abort, never warn. A template of another version than this script is a mixed set of copies.
-# The page it built used to ship with old wiring, so the run stops and the copies are refreshed.
-# The review itself is unaffected: its procedure ships in SKILL.md with the plugin.
+# The page is built into this file, as PAGE_DEFAULT and PAGE_CDN in the generated section below,
+# by scripts/build_page.py. This script is the whole run and reads no other asset file, so a stale
+# dashboard_template.html, dashboard.css or dashboard.js left beside it changes nothing, and the
+# page can never be of another version than the code that injects the data. Step 0 syncs this one
+# file. The review itself is unaffected: its procedure ships in SKILL.md with the plugin.

@@ -4,18 +4,21 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
   contents: read
 
 # A new push to a pull request cancels that PR's older run. A main run gets its own group
-# (run_id) and is never cancelled, so each merge keeps its own verdict.
+# (run_id) and is never cancelled, so each merge keeps its own verdict. The draft state is
+# in the group: a draft run skips every job and must not cancel a ready run.
 concurrency:
-  group: validate-${{ github.event.pull_request.number || github.run_id }}
+  group: validate-${{ github.event.pull_request.number && format('{0}-{1}', github.event.pull_request.number, github.event.pull_request.draft) || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   validate:
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -69,6 +72,7 @@ jobs:
   # in a real Chromium and gates on it, so a horizontal overflow fails CI instead of
   # waiting for someone to run scripts/measure_float.js --shots by hand.
   shots:
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -129,6 +133,7 @@ jobs:
   # The record claim runs through the stamp (`merge <pr>`). This job refuses a number
   # a branch adds without a Record-claim trailer, and any pending record on main.
   records:
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:
@@ -145,3 +150,16 @@ jobs:
         with:
           mode: check
           config: .github/stamp.json
+
+  # Fan-in over every other job, so one check says whether the run passed. A draft run
+  # skips it with the rest. always() keeps it running when a needed job fails; without it
+  # GitHub would skip this job and a skipped check reads as green.
+  all-jobs-passed:
+    needs: [validate, shots, records]
+    if: ${{ always() && !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - uses: swlshiv/claude-settings/actions/all-jobs-passed@5ea1b325c74d4cc45eb4dd8eaec04024432b8f05 # main 2026-12-03
+        with:
+          needs: ${{ toJSON(needs) }}

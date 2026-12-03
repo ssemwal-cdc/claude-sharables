@@ -13,7 +13,7 @@ The stylesheet loads from a written `<link>` tag. The script loads by code. The 
 
 The load is off by default. `publish_dashboard.py` builds the code into the page, and only the `--cdn` flag keeps the pinned loads. A normal run never passes `--cdn`.
 
-The switch stays off until a real pinned dashboard renders in the real chat widget. That live check is the owner's. The session asks for it after the merge.
+The switch stays off until a real pinned dashboard renders in the real chat widget. That live check is the owner's. The session plans to ask for it after the merge; that plan is not part of the ruling.
 
 The repo stays public on the `ssemwal-cdc` account under its current name. Merges keep the pinned commit: merge method `merge`, never squash or rebase.
 
@@ -27,7 +27,7 @@ The pin only resolves while the repo is public and keeps its name and account. S
 
 Owner ruling, 2026-10-21. The probe in F216, the widget runs scripts late, showed a pinned script loads when code adds it.
 
-Owner ruling, 2026-12-03 12:38 CST: keep the `--cdn` path and repair it. The repair swaps the written script tag for the loader. Nothing else about the path changes.
+Owner ruling, 2026-12-03 12:38 CST: "keep the `--cdn` path and repair it".
 
 **Status.** Built and pinned. Off by default. Not yet seen in the real widget.
 
@@ -40,7 +40,8 @@ Owner ruling, 2026-12-03 12:38 CST: keep the `--cdn` path and repair it. The rep
 **What the check refuses.** Each refusal is a check failure.
 
 - In a shell, a `<script src>` or `<link href>` must be the pinned form or the placeholder form. Its file must sit in that shell's own `assets/` folder.
-- In a shell, code that creates a script must set `src` to a pinned URL string.
+- In a shell, code that creates a script must use the literal `createElement("script")`. It must set `src` to a pinned URL string.
+- Any other `createElement` form that could name a script is refused. So is `setAttribute` on `src`, `integrity` or `crossorigin`. JS comments are ignored.
 - That loader's `integrity` must be the `sha384` of the file at the pin. Its `crossOrigin` must be `"anonymous"`. The loader has no tag, so this is the only integrity check the path has.
 - In a shell, a CDN URL in an inline script or style must be the pinned form.
 - In a shell, no CSS `@import`. See D119, the ruling on CSS imports.

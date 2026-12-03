@@ -79,7 +79,7 @@ NODE_PATH=$(npm root -g) node scripts/measure_float.js   # the `shots` CI job ru
 - Do not rewrite the existing check prose into the registry shape. `D68`, leave the check prose alone.
 - Run the float measurement by hand after a layout change. `D70`, measure position in a browser.
 - Write any rule about what a run may claim into the `SKILL.md`. `D71`, run rules live in prompts.
-- Check the install, then the workspace template, then the render date. `D47`, diagnose stale copies in order.
+- Check the install, then the workspace publish file's `TEMPLATE_VERSION`, then the render date. `D47`, diagnose stale copies in order.
 - Never delete the workspace folder or its asset copies. `D52`, never delete the workspace folder.
 ### House conventions
 - Give a skill frontmatter a name and a description only. Never drop a trigger phrase, and keep within the installer limits, 1024 chars skill / 500 plugin. D110, frontmatter is name and description.

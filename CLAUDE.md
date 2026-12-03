@@ -124,10 +124,6 @@ NODE_PATH=$(npm root -g) node scripts/measure_float.js   # the `shots` CI job ru
 - Never attach the working files. `D44`, the widget is the deliverable.
 - Ship a new view default under a new view key, and migrate the old one. `D39`, a new default needs key.
 - Never rename a per-item marks key. `D38`, never rename a marks key.
-### The teammate sheet
-`docs/onboarding.html` is a short stub. Setup advice and the schedule offer live in the skill. `D94`, onboarding lives in the skill.
-- Put nothing sensitive in the docs folder. `D31`, the docs folder is public.
-- Keep a plain colour-scheme media query in the sheet. `D32`, no theme attribute on Pages.
 ## Do not
 - Do not add a `version` field anywhere. `D9`, no version field anywhere.
 - Do not set `metadata.pluginRoot`. `D7`, never use metadata.pluginRoot.

@@ -6,6 +6,7 @@ does not depend on this repo's history (CI checkouts are shallow).
 """
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -35,6 +36,20 @@ def _asset(repo, skill_dir, text):
         fh.write(text + "\n" + "".join(f"asset {i}\n" for i in range(20)))
 
 
+def _clear_readonly(func, path, _exc):
+    """rmtree's failure hook. Git writes its object files read-only, and Windows will not
+    unlink a read-only file, so clear the write-protect bit and retry the call that failed."""
+    os.chmod(path, os.stat(path).st_mode | stat.S_IWRITE)
+    func(path)
+
+
+def _rmtree(path):
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(path, onexc=_clear_readonly)  # onerror is deprecated from 3.12
+    else:
+        shutil.rmtree(path, onerror=_clear_readonly)
+
+
 def _case(feature, base=None):
     """Base: plugin p, skill s at version 3, plus base(repo). Apply feature(repo) on a
     branch, run the check."""
@@ -56,7 +71,7 @@ def _case(feature, base=None):
         assert not note, note
         return problems
     finally:
-        shutil.rmtree(repo)
+        _rmtree(repo)
 
 
 def _mv(repo, src, dst):

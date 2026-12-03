@@ -174,4 +174,5 @@ Generated from the frontmatter and the first outcome sentence of every record in
 | F168 | `chrome-filter-per-field` | The output filter blanks one field, not the call | observed | 2026-10-02 | A skill reads what the filter left intact, instead of treating the whole result as lost. |
 | F169 | `netsuite-media-link-id-only` | A real bill's media.nl link carries no c or h | observed | 2026-10-02 | Browser mode stops claiming a route it cannot run, instead of fetching a path that 500s. |
 | F216 | `widget-readystate-complete` | The widget runs scripts after DOMContentLoaded | observed | 2026-10-21 | A reviewer sees a red warning when a dashboard page was cut off in transit. |
+| pending | `procore-run-nov30-field-notes` | The 2026-11-30 Procore field run gave four results | observed | 2026-11-30 | A Procore run compares each invoice on the true field pair, and names the cause of every skip. |
 | F217 | `written-script-tag-never-runs` | The widget never runs a script tag written in the page | observed | 2026-11-30 | A reviewer sees the dashboard on the first render, with no red banner. |

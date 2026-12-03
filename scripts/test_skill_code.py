@@ -981,7 +981,13 @@ def test_build_keeps_strings_and_refuses_unsafe_sources():
         for label, file, body, cause in (
                 ("triple quote", "dashboard.js", _asset(root, "dashboard.js") + triple, "'''"),
                 ("trailing backslash", "dashboard.css",
-                 _asset(root, "dashboard.css").rstrip("\n") + "\\", "trailing backslash")):
+                 _asset(root, "dashboard.css").rstrip("\n") + "\\", "trailing backslash"),
+                ("unclosed script", "dashboard_template.html",
+                 _with_unclosed(_asset(root, "dashboard_template.html"), "script"),
+                 "a <script> never closes"),
+                ("unclosed style", "dashboard_template.html",
+                 _with_unclosed(_asset(root, "dashboard_template.html"), "style"),
+                 "a <style> never closes")):
             d = _folder(root, stem, empty, ASSET_FILES)
             try:
                 with open(os.path.join(d, file), "w", encoding="utf-8") as f:
@@ -1001,6 +1007,68 @@ def test_build_keeps_strings_and_refuses_unsafe_sources():
                           % (name, label), f.read() == before)
             finally:
                 shutil.rmtree(d, ignore_errors=True)
+
+
+# The opener an unclosed-tag case puts just before </body>. Nothing closes it.
+UNCLOSED_OPENER = {"script": "<script>\nvar __unclosed = 1;\n",
+                   "style": "<style>\n.__unclosed{color:red}\n"}
+
+
+def _with_unclosed(tpl, tag):
+    """The shipped template with an unclosed <tag> opener just before </body>."""
+    return tpl.replace("</body>", UNCLOSED_OPENER[tag] + "</body>", 1)
+
+
+def _raised(bp, fn, *args):
+    """(kind, text) for fn(*args): ("refusal", the Refusal's text), ("none", "") when it returns, or
+    (the exception's class name, its text). Any other exception is a value, so a builder bug reads
+    as a FAIL line, never as a traceback."""
+    try:
+        fn(*args)
+    except bp.Refusal as e:
+        return "refusal", str(e)
+    except Exception as e:
+        return type(e).__name__, str(e)
+    return "none", ""
+
+
+def test_unclosed_script_or_style_refuses():
+    """The page builder refuses a template whose <script> or <style> never closes, since the strip
+    would then swallow the rest of the shell. strip_html raises Refusal, and build_pages raises it
+    again, naming dashboard_template.html and the cause. Scope first: the shipped template builds
+    with no refusal, and each injected opener sits once with no closing tag after it, so a refusal
+    comes from that tag and no other. Both shipped shells are subjects. Their verdict does not depend
+    on the queue, so the case runs at the empty queue only."""
+    bp = _build_module()
+    for name, root, stem, full, empty in _shipped_cases():
+        d = _folder(root, stem, empty, ASSET_FILES)
+        try:
+            keep = bp._sentinels(d)
+            kind, text = _raised(bp, bp.build_pages, d)
+            check("%s unclosed tag: the shipped template builds with no refusal (scope)" % name,
+                  kind == "none", "%s: %s" % (kind, text[-200:]))
+            for tag in ("script", "style"):
+                opener = UNCLOSED_OPENER[tag]
+                body = _with_unclosed(_asset(root, "dashboard_template.html"), tag)
+                _, sep, after = body.partition(opener)
+                check("%s unclosed %s: the opener sits once in the template (scope)" % (name, tag),
+                      sep != "" and body.count(opener) == 1)
+                check("%s unclosed %s: no </%s> follows the opener (scope)" % (name, tag, tag),
+                      "</%s" % tag not in after.lower())
+                kind, text = _raised(bp, bp.strip_html, body, keep)
+                check("%s unclosed %s: strip_html raises Refusal" % (name, tag),
+                      kind == "refusal", "%s: %s" % (kind, text[-200:]))
+                with open(os.path.join(d, "dashboard_template.html"), "w", encoding="utf-8") as f:
+                    f.write(body)
+                kind, text = _raised(bp, bp.build_pages, d)
+                check("%s unclosed %s: build_pages raises Refusal" % (name, tag),
+                      kind == "refusal", "%s: %s" % (kind, text[-200:]))
+                check("%s unclosed %s: the build_pages refusal names dashboard_template.html"
+                      % (name, tag), "dashboard_template.html" in text, text[-200:])
+                check("%s unclosed %s: the build_pages refusal names the cause, a <%s> never closes"
+                      % (name, tag, tag), "a <%s> never closes" % tag in text, text[-200:])
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
 
 
 def test_shipped_script_fits_one_read():
@@ -3549,6 +3617,7 @@ def main():
     test_generated_section_is_current()
     test_validate_asset_note_skips_build_inputs()
     test_build_keeps_strings_and_refuses_unsafe_sources()
+    test_unclosed_script_or_style_refuses()
     test_shipped_script_fits_one_read()
     test_step0_copies_one_file()
     test_generated_section_holds_no_shared_marker()

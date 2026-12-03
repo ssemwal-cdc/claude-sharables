@@ -18,5 +18,11 @@
                   "plugins/*/skills/*/references/*.md", "plugins/_shared/*.block", "decisions/*.md", "findings/*.md", "gaps/*.md"],
     "excludeGlobs": ["decisions/prose-compliance-plan.md"]
   },
-  "merge": { "method": "merge", "deadlineMinutes": 10, "requiredChecks": ["validate", "shots", "records"], "deleteBranch": false }
+  "merge": { "method": "merge", "deadlineMinutes": 10, "requiredChecks": ["validate", "shots", "records"], "deleteBranch": false,
+             "readyChecks": ["validate:Validate marketplace, plugins and docs",
+                         "validate:Test the plugin.json tail and README row rules",
+                         "validate:Test the record checks",
+                         "validate:Test the version-bump check",
+                         "validate:Install openpyxl",
+                         "validate:Run the skills' own code tests"] }
 }

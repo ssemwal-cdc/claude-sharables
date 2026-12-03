@@ -19,6 +19,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `pinned-repo-cdn-assets` | **Rule.** A dashboard may load its fixed CSS and JS from this repo through jsdelivr `/gh/`. | [`decisions/pinned-repo-cdn-assets.md`](../decisions/pinned-repo-cdn-assets.md) |
 | `progress-lines-allowed` | **Rule.** A run may write short progress messages in chat before its final reply. | [`decisions/progress-lines-allowed.md`](../decisions/progress-lines-allowed.md) |
 | `render-first-believe-guard` | **Rule.** Render the dashboard. | [`decisions/render-first-believe-guard.md`](../decisions/render-first-believe-guard.md) |
+| `skill-rule-said-once` | **Rule.** A skill states each rule once, at the step a run needs it. | [`decisions/skill-rule-said-once.md`](../decisions/skill-rule-said-once.md) |
 
 ## Unsorted decisions
 

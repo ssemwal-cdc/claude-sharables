@@ -4,13 +4,23 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
   contents: read
 
+# A new push to a pull request cancels that PR's older run. A main run gets its own group
+# (run_id) and is never cancelled, so each merge keeps its own verdict. The draft state is
+# in the group: a draft run skips every job and must not cancel a ready run.
+concurrency:
+  group: validate-${{ github.event.pull_request.number && format('{0}-{1}', github.event.pull_request.number, github.event.pull_request.draft) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   validate:
-    runs-on: ubuntu-latest
+    needs: scope
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       # Full history, so check_version_bump.py finds origin/main and a merge-base.
@@ -19,9 +29,17 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.x'
+
+      # Audits these workflows and the Dependabot config. The shared action holds the one
+      # zizmor pin (run.sh beside its action.yml), so a new zizmor release cannot turn a
+      # pull request red. pipx is on the hosted runner's PATH.
+      - name: Audit workflows with zizmor
+        uses: swlshiv/claude-settings/actions/zizmor@5ea1b325c74d4cc45eb4dd8eaec04024432b8f05 # main 2026-12-03
+        with:
+          paths: .github/
 
       # Enforces the layout, manifest and doc rules described in CLAUDE.md, plus the
       # cross-plugin shared-block, cdnjs-pin, template-version, verdict-reachability and
@@ -53,48 +71,99 @@ jobs:
       - name: Run the skills' own code tests
         run: python3 scripts/test_skill_code.py
 
+  # Says whether the changed files could change a screen. Push, schedule and manual runs, and
+  # a diff this job cannot read, all count as a screen change.
+  scope:
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2 # provisional until 5 green runs
+    outputs:
+      shots: ${{ steps.diff.outputs.shots }}
+    steps:
+      # Full history, so the pull request's base commit is there to diff against.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Do the changed files reach a screen
+        id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          # Screen inputs: both assets folders, two docs pages, the capture script, its reader and this file.
+          inputs='^(plugins/[^/]+/skills/[^/]+/assets/|docs/onboarding\.html$|docs/index\.html$|scripts/measure_float\.js$|scripts/check_records\.py$|package(-lock)?\.json$|\.github/workflows/validate\.yml$)'
+          shots=true
+          if [ "$EVENT" = pull_request ]; then
+            # --no-renames lists a rename as a delete plus an add, so the old path of a moved
+            # screen input is listed too. quotePath=false keeps non-ASCII paths readable.
+            if files=$(git -c core.quotePath=false diff --no-renames --name-only "$BASE_SHA" HEAD); then
+              rc=0
+              printf '%s\n' "$files" | grep -Eq "$inputs" || rc=$?
+              if [ "$rc" -eq 1 ]; then
+                shots=false
+              elif [ "$rc" -ne 0 ]; then
+                echo "grep failed with $rc, so every CI step runs"
+              fi
+            else
+              echo "the diff is unreadable, so every CI step runs"
+            fi
+          fi
+          echo "shots=$shots"
+          echo "shots=$shots" >> "$GITHUB_OUTPUT"
+
   # D81, device usability check, asks for every screen at three widths, in both
   # themes. That ran by hand only until now. This job runs the same capture command
   # in a real Chromium and gates on it, so a horizontal overflow fails CI instead of
   # waiting for someone to run scripts/measure_float.js --shots by hand.
   shots:
-    runs-on: ubuntu-latest
+    needs: [scope, validate]
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       # Full history, so validate.py's asset-pin check can read a pinned sha and prove it an
       # ancestor of HEAD. A shallow clone would report that check as unknown.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: ${{ needs.scope.outputs.shots == 'true' || github.event_name != 'pull_request' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - if: ${{ needs.scope.outputs.shots == 'true' || github.event_name != 'pull_request' }}
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '20'
+          node-version: '22'
 
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+      - if: ${{ needs.scope.outputs.shots == 'true' || github.event_name != 'pull_request' }}
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.x'
 
-      # Pinned, not "latest" (D51, check pins, never share), for the same reason this
-      # repo pins cdnjs libraries. 1.65.0 is the newest release that supports ubuntu
-      # 26.04, the ubuntu-latest image; 1.56.1 (F99, device shots first run) does not.
-      - name: Install Playwright 1.65.0 and its Chromium
+      # Playwright is pinned exactly in package.json and package-lock.json (D51, check pins),
+      # for the same reason this repo pins cdnjs libraries. The shared action runs npm ci,
+      # caches the browser and installs Chromium with no apt CI step. How to install the
+      # browser is claude-settings Sim Manager guidance, question 73 open with the owner.
+      # Every job runs on ubuntu-24.04, not ubuntu-latest: 26.04 broke Playwright 1.56.1 on 2026-11-11 (F99,
+      # device shots first run), and 1.65.0 supports 22.04, 24.04 and 26.04.
+      - name: Install the pinned Playwright and its Chromium
+        if: ${{ needs.scope.outputs.shots == 'true' || github.event_name != 'pull_request' }}
+        uses: swlshiv/claude-settings/actions/playwright-setup@5ea1b325c74d4cc45eb4dd8eaec04024432b8f05 # main 2026-12-03
         timeout-minutes: 3
-        run: |
-          npm install -g playwright@1.65.0
-          npx playwright install --with-deps chromium
 
       - name: Capture every screen at 390px, 1200px and 1600px, light and dark
-        run: NODE_PATH=$(npm root -g) node scripts/measure_float.js --shots .claude/shots
+        if: ${{ needs.scope.outputs.shots == 'true' || github.event_name != 'pull_request' }}
+        # require("playwright") finds the repo's node_modules from scripts/.
+        run: node scripts/measure_float.js --shots .claude/shots
 
       # check_device_shots() in scripts/check_records.py fails the build on any
       # capture with a horizontal overflow, or on fewer than 18 captures.
       - name: Validate, including the captured shots
+        if: ${{ needs.scope.outputs.shots == 'true' || github.event_name != 'pull_request' }}
         run: python3 scripts/validate.py
 
       - name: Upload the captures for a maintainer to look at
-        if: always()
+        if: ${{ always() && (needs.scope.outputs.shots == 'true' || github.event_name != 'pull_request') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: device-shots
@@ -104,8 +173,10 @@ jobs:
   # The record claim runs through the stamp (`merge <pr>`). This job refuses a number
   # a branch adds without a Record-claim trailer, and any pending record on main.
   records:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
+    needs: scope
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
     permissions:
       contents: read
     steps:
@@ -114,7 +185,25 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - uses: shivinate7/claude-settings/actions/stamp@9228e614a1261f745c7f4ff0e6a73d7d4d70cec8
+      # claude-settings main as of 2026-12-03. The owner moved to swlshiv; the old name
+      # redirects. Inputs of the stamp action are unchanged since the old pin (9228e614).
+      - uses: swlshiv/claude-settings/actions/stamp@5ea1b325c74d4cc45eb4dd8eaec04024432b8f05 # main 2026-12-03
         with:
           mode: check
           config: .github/stamp.json
+
+  # Fan-in over every other job, so one check says whether the run passed. A draft run
+  # skips it with the rest. always() keeps it running when a needed job fails; without it
+  # GitHub would skip this job and a skipped check reads as green.
+  all-jobs-passed:
+    needs: [scope, validate, shots, records]
+    if: ${{ always() && !github.event.pull_request.draft }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - uses: swlshiv/claude-settings/actions/all-jobs-passed@5ea1b325c74d4cc45eb4dd8eaec04024432b8f05 # main 2026-12-03
+        with:
+          needs: ${{ toJSON(needs) }}
+          # The shots CI steps skip inside a running job, so the job passes. This line also lets the
+          # rollup pass shots if it is ever skipped whole while the scope flag is false.
+          scope-skips: '{"shots": ["shots"]}'

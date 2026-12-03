@@ -91,7 +91,9 @@ jobs:
           inputs='^(plugins/[^/]+/skills/[^/]+/assets/|docs/onboarding\.html$|docs/index\.html$|scripts/measure_float\.js$|scripts/check_records\.py$|package(-lock)?\.json$|\.github/workflows/validate\.yml$)'
           shots=true
           if [ "$EVENT" = pull_request ]; then
-            if files=$(git diff --name-only "$BASE_SHA" HEAD); then
+            # --no-renames lists a rename as a delete plus an add, so the old path of a moved
+            # screen input is listed too. quotePath=false keeps non-ASCII paths readable.
+            if files=$(git -c core.quotePath=false diff --no-renames --name-only "$BASE_SHA" HEAD); then
               rc=0
               printf '%s\n' "$files" | grep -Eq "$inputs" || rc=$?
               if [ "$rc" -eq 1 ]; then

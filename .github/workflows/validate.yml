@@ -103,10 +103,10 @@ jobs:
               if [ "$rc" -eq 1 ]; then
                 shots=false
               elif [ "$rc" -ne 0 ]; then
-                echo "grep failed with $rc, so every step runs"
+                echo "grep failed with $rc, so every CI step runs"
               fi
             else
-              echo "the diff is unreadable, so every step runs"
+              echo "the diff is unreadable, so every CI step runs"
             fi
           fi
           echo "shots=$shots"
@@ -142,8 +142,9 @@ jobs:
 
       # Playwright is pinned exactly in package.json and package-lock.json (D51, check pins),
       # for the same reason this repo pins cdnjs libraries. The shared action runs npm ci,
-      # caches the browser and installs Chromium with no apt step. Every job runs on
-      # ubuntu-24.04, not ubuntu-latest: 26.04 broke Playwright 1.56.1 on 2026-11-11 (F99,
+      # caches the browser and installs Chromium with no apt CI step. How to install the
+      # browser is claude-settings Sim Manager guidance, question 73 open with the owner.
+      # Every job runs on ubuntu-24.04, not ubuntu-latest: 26.04 broke Playwright 1.56.1 on 2026-11-11 (F99,
       # device shots first run), and 1.65.0 supports 22.04, 24.04 and 26.04.
       - name: Install the pinned Playwright and its Chromium
         if: ${{ needs.scope.outputs.shots == 'true' || github.event_name != 'pull_request' }}
@@ -203,6 +204,6 @@ jobs:
       - uses: swlshiv/claude-settings/actions/all-jobs-passed@5ea1b325c74d4cc45eb4dd8eaec04024432b8f05 # main 2026-12-03
         with:
           needs: ${{ toJSON(needs) }}
-          # The shots steps skip inside a running job, so the job passes. This line also lets the
+          # The shots CI steps skip inside a running job, so the job passes. This line also lets the
           # rollup pass shots if it is ever skipped whole while the scope flag is false.
           scope-skips: '{"shots": ["shots"]}'

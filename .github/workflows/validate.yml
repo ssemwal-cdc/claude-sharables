@@ -79,11 +79,24 @@ jobs:
       # Pinned, not "latest" (D51, check pins, never share), for the same reason this
       # repo pins cdnjs libraries. 1.65.0 is the newest release that supports ubuntu
       # 26.04, the ubuntu-latest image; 1.56.1 (F99, device shots first run) does not.
+      #
+      # The browser install is the only step that reaches an apt mirror. Measured over 29
+      # runs it takes 16-57 s (median 24 s), and one run stalled on a slow mirror until the
+      # old 3-minute cap. A stalled try is killed at 90 s and run again, up to three times.
+      # `dpkg --configure -a` finishes any package the kill interrupted, so the next try
+      # does not meet a half-configured dpkg. The verdict is the install's own exit code.
       - name: Install Playwright 1.65.0 and its Chromium
-        timeout-minutes: 3
+        timeout-minutes: 6
         run: |
           npm install -g playwright@1.65.0
-          npx playwright install --with-deps chromium
+          for try in 1 2 3; do
+            if timeout --kill-after=10 90 npx playwright install --with-deps chromium; then
+              exit 0
+            fi
+            echo "Chromium install try $try failed or hit 90 s"
+            sudo dpkg --configure -a || echo "dpkg repair failed"
+          done
+          exit 1
 
       - name: Capture every screen at 390px, 1200px and 1600px, light and dark
         run: NODE_PATH=$(npm root -g) node scripts/measure_float.js --shots .claude/shots

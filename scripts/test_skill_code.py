@@ -154,9 +154,16 @@ Covered:
  42. Step 0, one file  - Step 0 copies and compares publish_dashboard.py only, and names the
                            three old files as left behind by an older version.
  43. No SHARED marker  - no `__SHARED:` text sits inside the generated section or a page.
+ 44. Procore cut, fields - a published Procore row carries none of step, subtype or key.
+                           The page never reads them.
+ 45. Procore cut, rules  - wf stays on com and cco rows only, wfId goes only when it equals id, an
+                           empty att or carried goes, and campus and bldg go unless the name has its
+                           own " · " (then the row keeps both).
+ 46. Procore cut, render - with the cut fields put back, the page renders the same rows, links and
+                           labels, and the 62-item page is smaller with the cut.
 
 Usage:  python3 scripts/test_skill_code.py
-Needs node on PATH for 1-3, 16, 18, 21, 25, 30, 33, 34 and 35-37; those are skipped with a notice if it is missing.
+Needs node on PATH for 1-3, 16, 18, 21, 25, 30, 33, 34, 35-37 and 46; those are skipped with a notice if it is missing.
 """
 import ast, atexit, json, os, re, shutil, stat, subprocess, sys, tempfile, time, uuid
 from html.parser import HTMLParser
@@ -711,7 +718,7 @@ def test_commitment_kind():
               po["wf"] == "PurchaseOrderContract" and wo["wf"] == "WorkOrderContract",
               "%s / %s" % (po["wf"], wo["wf"]))
         check("com: the workflow id is the record's own id, never a second lookup",
-              po["wfId"] == po["id"] == "111", po["wfId"])
+              po.get("wfId", po["id"]) == po["id"] == "111", po.get("wfId", po["id"]))
         check("com: no wfType is demoted to ungated", un["verdict"] == "ungated", un["verdict"])
         check("com: an untyped commitment offers no response buttons", un["resp"] == [])
         check("com: the demotion is announced, not silent", "wfType" in (r.stdout + r.stderr))
@@ -2292,17 +2299,15 @@ def _nsrp_publish(items, tpl_edit=None):
 
 
 # ------------------------------------ 19. field-run changes (owner ruling 2026-10-07)
-SKIPPED_KEYS = {"key", "id", "pid", "cid", "kind", "subtype", "toolId", "wf", "type", "doc",
-                "vendor", "projLabel", "amt", "due", "verdict", "head", "att", "carried"}
-
-
-def _publish_log(d, items, name="index.html", inline=True):
+def _publish_log(d, items, name="index.html", inline=True, log=None):
     """Publish a Procore log in `d`. `inline` (the default) passes --inline, so the page carries
-    its code whatever the shell's pin, and every caller that reads the page sees the same page."""
+    its code whatever the shell's pin, and every caller that reads the page sees the same page.
+    `log`, when given, is the whole log file and `items` is not used, so a case can set a config."""
     _copy_assets(PC, d)
-    json.dump({"lastCompletedRun": "2026-10-07", "lastRunTime": "2026-10-07 09:00",
-               "suppressed": 0, "config": {"company": "0", "icrToolId": "0"}, "items": items},
-              open(os.path.join(d, "_procore_review_log.json"), "w"))
+    if log is None:
+        log = {"lastCompletedRun": "2026-10-07", "lastRunTime": "2026-10-07 09:00",
+               "suppressed": 0, "config": {"company": "0", "icrToolId": "0"}, "items": items}
+    json.dump(log, open(os.path.join(d, "_procore_review_log.json"), "w"))
     out = os.path.join(d, name)
     flags = ["--inline"] if inline else []
     r = subprocess.run([sys.executable, "-B", os.path.join(d, "publish_dashboard.py")] + flags + [out],
@@ -2323,7 +2328,7 @@ def _base(**kw):
 def test_field_run():
     """Skipped rows are compact, the page carries no comments, no widget.html, a blank
     commitmentId is announced and linkless, and thin-warning ignores skipped rows."""
-    d = tempfile.mkdtemp()
+    d = tempfile.mkdtemp(dir=_run_folder())
     try:
         r, out = _publish_log(d, {
             "clr": _base(docNo="#CLR"), "flg": _base(docNo="#FLG", verdict="flagged"),
@@ -2332,7 +2337,10 @@ def test_field_run():
             "skp": _base(docNo="#SKP", verdict="skipped", head="", facts=[],
                          supportCarried=["old.pdf"]),
             "Req:INV1": _base(docNo="#INV", kind="inv", commitmentId=""),
-            "Req:CCO1": _base(docNo="#CCO", kind="cco", wfId="5", commitmentId="")})
+            "Req:CCO1": _base(docNo="#CCO", kind="cco", wfId="5", commitmentId=""),
+            "skc": _base(docNo="#SKC", kind="com", commitmentId="402",
+                         wfType="PurchaseOrderContract", verdict="skipped", head="", facts=[],
+                         supportRead=["po.pdf"], supportCarried=["old.pdf"])})
         if r.returncode != 0:
             check("field run: publish script runs", False, (r.stderr or r.stdout)[-200:])
             return
@@ -2348,14 +2356,27 @@ def test_field_run():
         check("field run: <div id=\"__complete\" marker intact", '<div id="__complete"' in text)
         items = {i["doc"]: i for i in json.loads(
             re.search(r"/\*__REVIEW_DATA__\*/(.*?)/\*__END__\*/", text, re.S).group(1))["items"]}
-        check("field run: injected items intact", len(items) == 7, len(items))
+        check("field run: injected items intact", len(items) == 8, len(items))
 
         # 2. skipped is compact; the rest are not
-        # The history keys (`hist`, `cause`, item 30) are the only other compact keys a skipped row
-        # may carry; item 30 checks that they are there.
+        # The history keys (`hist`, `cause`, item 30) are the compact keys a skipped row may carry
+        # beyond SKIPPED_KEYS; item 30 checks that they are there, so they are set aside here. The
+        # expected keys are the constant itself (building-allow-list-is-the-constant). The icr row
+        # is short of wf only: trim_unread keeps wf on com and cco rows alone.
+        mod = _load_publish(PC, "field_run")
+        keys = set(mod.SKIPPED_KEYS) - {"hist", "cause"}
         compact = set(items["#SKP"]) - {"hist", "cause"}
-        check("field run: skipped item carries only the compact keys",
-              compact == SKIPPED_KEYS, sorted(compact ^ SKIPPED_KEYS))
+        icr_keys = keys - {"wf"}
+        check("field run: skipped icr row carries exactly the compact keys it has",
+              compact == icr_keys,
+              "extra %s, missing %s" % (sorted(compact - icr_keys), sorted(icr_keys - compact)))
+        com = set(items["#SKC"]) - {"hist", "cause"}
+        check("field run: skipped com row carries every compact key, wf included",
+              com == keys, "extra %s, missing %s" % (sorted(com - keys), sorted(keys - com)))
+        must = {"id", "pid", "cid", "kind", "type", "doc", "vendor", "projLabel", "amt", "due",
+                "verdict", "head", "toolId"}
+        check("field run: skipped item keeps the keys the page reads",
+              must <= compact, sorted(must - compact))
         for doc in ("#CLR", "#FLG", "#TIE", "#UNG"):
             it = items[doc]
             check("field run: %s keeps facts, detail, po, poWarn" % doc,
@@ -2458,6 +2479,212 @@ def test_netsuite_blank_id_no_link():
     else:
         check("netsuite blank id: rendered det/toggle ids differ", False,
               "no distinct keys to render" if shutil.which("node") else "node missing")
+
+
+# ------------------------------------ 44-46. Procore data trim (owner ruling 2026-12-03, safe cuts)
+# publish_dashboard.py drops fields no page reads from every published Procore row. The page
+# derives campus and bldg from projLabel when they are absent (dashboard.js, lines 9-13).
+CUT_ALWAYS = ("step", "subtype", "key")
+CUT_DOCS = ("#C-ICR-A", "#C-ICR-B", "#C-INV", "#C-CCO-A", "#C-CCO-B", "#C-PO", "#C-WO", "#C-SKP",
+            "#C-PLAIN", "#C-KEEP-A", "#C-KEEP-B")
+# A name with its own " · " derives a different campus and bldg from projLabel, so the row keeps
+# both. Each pair here is what split_project reads from the name.
+CUT_KEEP = {"#C-KEEP-A": ("North · Yard", "Hall 7"), "#C-KEEP-B": ("South", "Hall 8 · Annex")}
+
+
+def _cut_items():
+    """One Procore queue that reaches each row shape the cut treats differently: an icr with an
+    attachment and no wfId, an icr with a wfId that differs from its id and no attachment, an inv,
+    a cco with a wfId that differs from its id, an ungated cco with none, a PO and a WO with no
+    wfId, and a skipped icr with only a carried file. Two campuses, and one item with no project
+    name. Two items whose name has its own " · " keep campus and bldg, and a plain one drops both.
+    Every item is built from `_base`."""
+    return {
+        "icr-att": _base(itemId="101", docNo="#C-ICR-A", project="Campus 1 - Building 1",
+                         supportRead=["pci-1.pdf"]),
+        "icr-wfid": _base(itemId="102", wfId="5002", docNo="#C-ICR-B", project="",
+                          supportRead=[], supportCarried=["old-b.pdf"], verdict="flagged"),
+        "Req:INV1": _base(itemId="201", kind="inv", commitmentId="7001", docNo="#C-INV",
+                          project="Campus 2 - Building 1", supportRead=[]),
+        "Req:CCO1": _base(itemId="301", kind="cco", commitmentId="7002", wfId="8001",
+                          docNo="#C-CCO-A", project="Campus 2 - Building 1",
+                          supportRead=["pkg-c.pdf"]),
+        "Req:CCO2": _base(itemId="302", kind="cco", commitmentId="7002", docNo="#C-CCO-B",
+                          project="Campus 2 - Building 1", supportRead=[]),
+        "com-po": _base(itemId="401", kind="com", commitmentId="401",
+                        wfType="PurchaseOrderContract", docNo="#C-PO",
+                        project="Campus 1 - Building 1", supportRead=[]),
+        "com-wo": _base(itemId="402", kind="com", commitmentId="402",
+                        wfType="WorkOrderContract", docNo="#C-WO",
+                        project="Campus 2 - Building 1", supportRead=["wo-d.pdf"]),
+        "skp": _base(itemId="501", docNo="#C-SKP", project="Campus 1 - Building 1",
+                     verdict="skipped", head="", facts=[], supportRead=[],
+                     supportCarried=["old-e.pdf"]),
+        "keep-a": _base(itemId="601", docNo="#C-KEEP-A", project="North · Yard - Hall 7",
+                        supportRead=[]),
+        "keep-b": _base(itemId="602", docNo="#C-KEEP-B", project="South - Hall 8 · Annex",
+                        supportRead=[]),
+        "plain": _base(itemId="603", docNo="#C-PLAIN", project="Campus 1 - Building 1",
+                       supportRead=[]),
+    }
+
+
+def test_cut_always_fields():
+    """A published Procore row carries none of step, subtype or key. The page never reads them.
+    Every row is checked, the skipped rows too, because their compact list is a key set of its
+    own. campus and bldg are checked in test_cut_conditional_fields."""
+    d = tempfile.mkdtemp(dir=_run_folder())
+    try:
+        r, out = _publish_log(d, _cut_items())
+        if r.returncode != 0:
+            check("cut fields: publish script runs", False, (r.stderr or r.stdout)[-200:])
+            return
+        rows = _items_of(out)
+        check("cut fields: every fixture item publishes a row", sorted(rows) == sorted(CUT_DOCS),
+              sorted(rows))
+        if sorted(rows) != sorted(CUT_DOCS):
+            return
+        kinds = {rows[doc]["kind"] for doc in CUT_DOCS}
+        check("cut fields: the queue reaches icr, inv, cco, com and a skipped row",
+              {"icr", "inv", "cco", "com"} <= kinds
+              and any(rows[doc]["verdict"] == "skipped" for doc in CUT_DOCS), sorted(kinds))
+        for field in CUT_ALWAYS:
+            leaked = sorted(doc for doc in CUT_DOCS if field in rows[doc])
+            check("cut fields: no published row carries '%s'" % field, not leaked, leaked)
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def test_cut_conditional_fields():
+    """wf stays on com and cco rows only. wfId goes only when it equals the record's id. An empty
+    att or carried goes, and a non-empty one stays. campus and bldg go when projLabel derives them,
+    and stay when the name has its own " · " and would derive them differently. Each rule is
+    checked both ways, so a cut that drops too much goes red as well as one that drops too little."""
+    wf_drop = ("#C-ICR-A", "#C-ICR-B", "#C-INV", "#C-SKP")
+    wf_keep = ("#C-PO", "#C-WO", "#C-CCO-A", "#C-CCO-B")
+    wfid_drop = ("#C-ICR-A", "#C-INV", "#C-CCO-B", "#C-PO", "#C-WO", "#C-SKP")
+    wfid_keep = {"#C-ICR-B": "5002", "#C-CCO-A": "8001"}
+    att_drop = ("#C-ICR-B", "#C-INV", "#C-CCO-B", "#C-PO", "#C-SKP")
+    att_keep = {"#C-ICR-A": "pci-1.pdf", "#C-CCO-A": "pkg-c.pdf", "#C-WO": "wo-d.pdf"}
+    carried_drop = ("#C-ICR-A", "#C-INV", "#C-CCO-A", "#C-CCO-B", "#C-PO", "#C-WO")
+    carried_keep = {"#C-ICR-B": "old-b.pdf", "#C-SKP": "old-e.pdf"}
+    d = tempfile.mkdtemp(dir=_run_folder())
+    try:
+        r, out = _publish_log(d, _cut_items())
+        if r.returncode != 0:
+            check("cut rules: publish script runs", False, (r.stderr or r.stdout)[-200:])
+            return
+        rows = _items_of(out)
+        check("cut rules: every fixture item publishes a row", sorted(rows) == sorted(CUT_DOCS),
+              sorted(rows))
+        if sorted(rows) != sorted(CUT_DOCS):
+            return
+        leaked = sorted(doc for doc in wf_drop if "wf" in rows[doc])
+        check("cut rules: wf is dropped from icr and inv rows", not leaked, leaked)
+        lost = sorted(doc for doc in wf_keep if not rows[doc].get("wf"))
+        check("cut rules: wf stays on com and cco rows", not lost, lost)
+        leaked = sorted(doc for doc in wfid_drop if "wfId" in rows[doc])
+        check("cut rules: wfId is dropped when it equals the record id", not leaked, leaked)
+        lost = sorted(doc for doc, v in wfid_keep.items() if rows[doc].get("wfId") != v)
+        check("cut rules: wfId stays when it differs from the record id", not lost, lost)
+        leaked = sorted(doc for doc in att_drop if "att" in rows[doc])
+        check("cut rules: an empty att is dropped", not leaked, leaked)
+        lost = sorted(doc for doc, v in att_keep.items() if rows[doc].get("att") != v)
+        check("cut rules: a non-empty att stays", not lost, lost)
+        leaked = sorted(doc for doc in carried_drop if "carried" in rows[doc])
+        check("cut rules: an empty carried is dropped", not leaked, leaked)
+        lost = sorted(doc for doc, v in carried_keep.items() if rows[doc].get("carried") != v)
+        check("cut rules: a non-empty carried stays", not lost, lost)
+        lost = sorted(doc for doc, (camp, bldg) in CUT_KEEP.items()
+                      if (rows[doc].get("campus"), rows[doc].get("bldg")) != (camp, bldg))
+        check("cut rules: a name with its own ' · ' keeps campus and bldg", not lost, lost)
+        leaked = sorted(doc for doc in CUT_DOCS if doc not in CUT_KEEP
+                        and ("campus" in rows[doc] or "bldg" in rows[doc]))
+        check("cut rules: campus and bldg go when projLabel derives them", not leaked, leaked)
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def _cut_before(mod, text, src_items):
+    """Return (before, after) for a published page. `before` has each row's cut fields put back, the
+    values the publish shapes from the log, read with the module's own split_project and WF. `after`
+    is the page re-serialised by the module's own serialise. Both pages go through the same
+    serialiser, so their only difference is the put-back fields."""
+    head, tail = "/*__REVIEW_DATA__*/", "/*__END__*/"
+    a = text.index(head) + len(head)
+    b = text.index(tail)
+    payload = json.loads(text[a:b])
+    by_doc = {it["docNo"]: (key, it) for key, it in src_items.items()}
+    for row in payload["items"]:
+        key, it = by_doc[row["doc"]]
+        kind = it.get("kind", "icr")
+        campus, bldg = mod.split_project(it.get("project", ""))
+        put_back = {"key": key, "subtype": it.get("subtype", ""), "step": it.get("step", ""),
+                    "campus": campus, "bldg": bldg,
+                    "wf": it.get("wfType") or mod.WF.get(kind, "GenericToolItem"),
+                    "wfId": str(it.get("wfId", "") or it.get("itemId", "")),
+                    "att": ", ".join(it.get("supportRead") or []),
+                    "carried": ", ".join(it.get("supportCarried") or [])}
+        for field, value in put_back.items():
+            row.setdefault(field, value)
+    before = text[:a] + mod.serialise(payload) + text[b:]
+    after = text[:a] + mod.serialise(json.loads(text[a:b])) + text[b:]
+    return before, after
+
+
+def test_cut_render_same():
+    """With the cut fields put back, the page renders the same rows, links and labels, and the cut
+    leaves the 62-item page smaller. The clock is pinned: no day count reads the real date (P5).
+    The mixed queue has a skipped row whose compact list hid step, campus and bldg before the cut,
+    so its bytes are not compared, only its render. Its two keep rows render their own campus and
+    bldg, which the cut leaves in place. The empty queue is a control (P8)."""
+    mod = _load_publish(PC, "cut_render")
+    now = (2026, 12, 3, 12)
+    queues = (
+        ("mixed", _cut_items(), None, ("Campus 1", "Campus 2", "North · Yard", "South"),
+         ("/tools/invoicing/requisitions/", "commitment_contract_change_orders/",
+          "/project/commitments/work_order_contracts/",
+          "/project/commitments/purchase_order_contracts/", "/tools/generic-tool/details/")),
+        ("full", None, _big_procore_log(), ("Campus 1", "Campus 2", "Campus 3"),
+         ("/tools/generic-tool/details/",)),
+        ("empty", {}, None, (), ()),
+    )
+    for label, items, log, campuses, links in queues:
+        d = tempfile.mkdtemp(dir=_run_folder())
+        try:
+            r, out = _publish_log(d, items, log=log)
+            if r.returncode != 0:
+                check("cut render (%s): publish script runs" % label, False,
+                      (r.stderr or r.stdout)[-200:])
+                continue
+            src = (log or {"items": items})["items"]
+            text = open(out, encoding="utf-8").read()
+            before, after = _cut_before(mod, text, src)
+            before_path = os.path.join(d, "before.html")
+            open(before_path, "w", encoding="utf-8").write(before)
+            got = _render_page(out, now=now)[0]
+            was = _render_page(before_path, now=now)[0]
+            joined = "".join(got.values())
+
+            docs = [it["docNo"] for it in src.values()]
+            missing = [doc for doc in docs if doc not in joined]
+            check("cut render (%s): every item renders a row" % label, not missing, missing[:3])
+            gone = [l for l in links if l not in joined]
+            check("cut render (%s): each record link renders" % label, not gone, gone)
+            camps = [c for c in campuses if c not in got.get("fCampus", "")]
+            check("cut render (%s): each campus label renders" % label, not camps, camps)
+            diff = sorted(k for k in set(got) | set(was) if got.get(k) != was.get(k))
+            check("cut render (%s): same rows, links and labels with the cut fields put back"
+                  % label, not diff, diff)
+
+            saved = len(before.encode("utf-8")) - len(after.encode("utf-8"))
+            if label == "full":
+                check("cut bytes (full): the 62-item page is smaller with the cut", saved > 0,
+                      "%d bytes saved" % saved)
+            if label == "empty":
+                check("cut bytes (empty): an empty queue is no larger", saved >= 0, saved)
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
 
 
 def test_stripped_js_parses():
@@ -4924,6 +5151,10 @@ def main():
         test_history_open_verdict()
         test_history_open_warning_not_clipped()
     test_field_run()
+    test_cut_always_fields()
+    test_cut_conditional_fields()
+    if shutil.which("node"):
+        test_cut_render_same()
     if shutil.which("node"):
         test_stripped_js_parses()
     test_render_fits_one_read()

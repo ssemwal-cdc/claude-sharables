@@ -2,7 +2,7 @@
   "defaultBranch": "main",
   "regenerate": "python3 scripts/check_records.py --write-index",
   "kinds": [
-    { "id": "decision", "folder": "decisions", "excludeFiles": ["_index.md"], "prefix": "D",
+    { "id": "decision", "folder": "docs/decisions", "excludeFiles": ["_index.md"], "prefix": "D",
       "idTemplate": "{prefix}{n}", "pendingRegex": "^id:[ \t]*pending[ \t]*$", "order": "date" },
     { "id": "finding", "folder": "findings", "excludeFiles": ["_index.md"], "prefix": "F",
       "idTemplate": "{prefix}{n}", "pendingRegex": "^id:[ \t]*pending[ \t]*$", "order": "date" },

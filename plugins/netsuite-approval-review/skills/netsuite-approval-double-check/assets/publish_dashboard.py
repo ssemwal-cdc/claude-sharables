@@ -48,7 +48,7 @@ S, E = "/*__REVIEW_DATA__*/", "/*__END__*/"
 # The page it built used to ship with old wiring, so the run stops and the copies are refreshed.
 # The review itself is unaffected: its procedure ships in SKILL.md with the plugin.
 #__END_SHARED:pub-log-migration__
-TEMPLATE_VERSION = "v22"
+TEMPLATE_VERSION = "v23"
 
 #__SHARED:pub-version-check__
 def check_template_version(tpl):
@@ -245,17 +245,19 @@ def strip_comments(tpl):
 #__END_SHARED:pub-strip-comments__
 
 #__SHARED:pub-assets__
-# The shell names its stylesheet and script with a data-dash tag each. Every run inlines the
-# asset bytes by default, pinned shell or not: the chat widget never runs a <script src> written
-# in the page, so a CDN tag fails there. A pinned tag stays a CDN tag only when this run passed
-# --cdn, and an unpinned tag (a __PIN_ token left in it) is inlined even then.
+# The shell names its stylesheet with a data-dash link tag and its script with a loader: an
+# inline <script id="dash-loader"> that creates the dashboard script by code, because the chat
+# widget never runs a <script src> written in the page, but does run one added by code. Every run
+# inlines the asset bytes by default, pinned shell or not. A pinned link or loader stays a CDN
+# load only when this run passed --cdn, and an unpinned one (a __PIN_ token left in it) is
+# inlined even then. The default page therefore carries no loader code at all.
 ASSET_TAG = re.compile(r'<link\b[^>]*\bdata-dash="css"[^>]*>'
-                       r'|<script\b[^>]*\bdata-dash="js"[^>]*></script>')
+                       r'|<script\b[^>]*\bid="dash-loader"[^>]*>.*?</script>', re.S)
 
 
 def fill_assets(tpl, inline):
     """Replace each unpinned (or, with `inline`, every) asset tag by the asset's own bytes.
-    A run passes inline=True unless it asked for --cdn, so a pinned tag stays only on --cdn.
+    A run passes inline=True unless it asked for --cdn, so a pinned tag or loader stays only on --cdn.
 
     The bytes are the same dashboard.css and dashboard.js a pin serves, with the same comment
     strip the shell gets, because an inlined page passes through a turn like any other. The

@@ -1,0 +1,1 @@
+- loader-pin-refusal-setattr: The loader pin refusal in scripts/shared_blocks.py (_check_loader) says a script must use createElement and a string src. It does not name setAttribute, which also makes a loader loose (_loader_parts). Seen: 2026-12-03 x1

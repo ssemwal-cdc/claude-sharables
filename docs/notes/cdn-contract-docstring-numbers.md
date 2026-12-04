@@ -1,0 +1,1 @@
+- cdn-contract-docstring-numbers: The CDN test docstrings in scripts/test_skill_code.py at lines 3918, 3951, 3986 and 4110 number the cases 30, 31 (twice) and 32. The brief's "Contract 30-32" lines and a 35-37 numbering were not found in scripts/ or plugins/. Seen: 2026-12-03 x1

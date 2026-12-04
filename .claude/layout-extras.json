@@ -4,7 +4,7 @@
     "plugins": {"path": "plugins"},
     "scripts": {"path": "scripts"},
     "findings": {"path": "findings"},
-    "gaps": {"path": "gaps"},
-    "decision-records": {"path": "decisions"}
-  }
+    "gaps": {"path": "gaps"}
+  },
+  "rolled-out": true
 }

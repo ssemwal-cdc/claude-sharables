@@ -29,9 +29,14 @@ import sys
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MARKETPLACE = os.path.join(REPO, ".claude-plugin", "marketplace.json")
 
+# The decisions folder is the layout's home for the decisions kind (claude-settings lint/layout.json);
+# findings and gaps are this repo's own kinds (.claude/layout-extras.json). Built with os.path.join so a
+# record's rel path carries one separator on every platform.
+DECISIONS = os.path.join("docs", "decisions")
+
 # folder -> (kind, id letter, index title)
 FOLDERS = {
-    "decisions": ("decision", "D", "Decisions"),
+    DECISIONS: ("decision", "D", "Decisions"),
     "findings": ("finding", "F", "Findings"),
     "gaps": ("gap", "G", "Gaps"),
 }
@@ -42,7 +47,7 @@ STATUSES = ("open", "settled", "superseded", "abandoned", "observed", "unobserve
 # settled, superseded or abandoned. A finding is observed, settled or
 # superseded. A gap is unobserved only.
 FOLDER_STATUSES = {
-    "decisions": ("open", "settled", "superseded", "abandoned"),
+    DECISIONS: ("open", "settled", "superseded", "abandoned"),
     "findings": ("observed", "settled", "superseded"),
     "gaps": ("unobserved",),
 }
@@ -74,7 +79,7 @@ PATH_CITATIONS = ("prose.md", "CLAUDE.md#", "see Step", "See Step")
 NotCitations = collections.namedtuple("NotCitations", "form_names notation_file notation_marks")
 NOT_CITATIONS = NotCitations(
     form_names=("G702", "G703"),
-    notation_file=os.path.join("decisions", "prose-compliance-plan.md"),
+    notation_file=os.path.join(DECISIONS, "prose-compliance-plan.md"),
     notation_marks=("‹", "`D12`"),
 )
 
@@ -656,7 +661,7 @@ def _has_nearby_bound(sentence, wait_match):
 WaiterExclusion = collections.namedtuple("WaiterExclusion", "rel needle comment")
 WAITER_EXCLUSIONS = (
     WaiterExclusion(
-        os.path.join("decisions", "prose-compliance-plan.md"),
+        os.path.join(DECISIONS, "prose-compliance-plan.md"),
         '"wait and re-check"',
         "the plan's own worked example quotes the forbidden phrase to name it, "
         "inside a table cell; it does not instruct a wait.",

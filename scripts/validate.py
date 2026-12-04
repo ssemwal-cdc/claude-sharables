@@ -308,7 +308,7 @@ for doc in ("README.md", "CLAUDE.md"):
 # --------------------------------------------------------- published facts
 # D89 ruling 3 (markdown-compliance-fix-plan): give every published number and
 # path in CLAUDE.md and the three READMEs a reader. These are the ones that
-# are genuinely mechanical. See decisions/published-facts-reader.md for the
+# are genuinely mechanical. See docs/decisions/published-facts-reader.md for the
 # full accounting of what is left as honest, cited prose instead.
 PUBLISHED_FACT_DOCS = [os.path.join(REPO, "CLAUDE.md"), os.path.join(REPO, "README.md")]
 for _d in on_disk:
@@ -412,7 +412,7 @@ if shared_blocks is not None:
 # ------------------------------------------------------- records, index, prose
 # Every scanner below is allow-listed by
 # path: the record and prose checks read CLAUDE.md, README.md, plugins/*/README.md,
-# plugins/*/skills/**, decisions/, findings/ and gaps/, and shared_blocks walks
+# plugins/*/skills/**, docs/decisions/, findings/ and gaps/, and shared_blocks walks
 # plugins/ only. Nothing walks the repo root. The retired execute-mode files live on
 # branch archive/actionable-retired. See review-only-mode.
 # The global mandate says a file is the fallback, not the enforcement. So the prose

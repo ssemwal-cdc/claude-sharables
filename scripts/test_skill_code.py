@@ -923,7 +923,7 @@ def test_generated_section_is_current():
 
 
 # What validate.py reads. The copy it runs on has no git, so its pin and version checks fail there.
-VALIDATE_PARTS = (".claude-plugin", ".github", "CLAUDE.md", "README.md", "decisions", "docs",
+VALIDATE_PARTS = (".claude-plugin", ".github", "CLAUDE.md", "README.md", "docs",
                   "findings", "gaps", "plugins", "scripts")
 BUILD_INPUTS = ("dashboard_template.html", "dashboard.css", "dashboard.js")
 

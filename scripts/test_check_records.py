@@ -60,7 +60,7 @@ def _os(rel):
     return rel.replace("/", os.sep)
 
 
-DECISION = "decisions/some-decision.md"
+DECISION = "docs/decisions/some-decision.md"
 SKILL = "plugins/some-plugin/skills/some-skill/SKILL.md"
 
 # ---- 1. the backtick form is flagged, on every ref, naming the D‹slug› form
@@ -130,7 +130,7 @@ for ref in REFS:
 
 # ---- 4. the four leftovers on 41b96f9, pinned verbatim, each must be named
 LEFTOVERS = (
-    ("decisions/in-page-call-deadline.md", 29,
+    ("docs/decisions/in-page-call-deadline.md", 29,
      "- The 20-second limit is unmeasured against real payloads. See G`fetch-limit-includes-body`, "
      "the 20 second limit counts the body."),
     ("findings/netsuite-verdict-words-fold.md", 33,
@@ -161,7 +161,7 @@ for ref in REFS:
 # Slug length, owner ruling 2026-10-15: a record slug is 32 characters or fewer.
 # Contract for the builder: check_records.check_slug_length() -> list of problem strings,
 # registered in cr.CHECKS as ("slug length", check_slug_length). For each record file in
-# decisions/, findings/ and gaps/ it tests the filename stem and the frontmatter slug. Each
+# docs/decisions/, findings/ and gaps/ it tests the filename stem and the frontmatter slug. Each
 # one over 32 characters adds a message that holds the record's rel path and its length.
 SLUG_NAME = "slug length"
 S32 = "a" * 32
@@ -173,7 +173,7 @@ def _rec(folder, stem, slug=None):
         "---", "id: pending", "slug: %s" % (slug or stem), "---", "", "# T")}
 
 
-for folder in ("decisions", "findings", "gaps"):
+for folder in ("docs/decisions", "findings", "gaps"):
     assert _run(_rec(folder, S32), name=SLUG_NAME) == [], folder  # exactly 32 passes
     p = _run(_rec(folder, S33), name=SLUG_NAME)  # 33 fails, names file and length
     assert len(p) >= 1 and all(_os("%s/%s.md" % (folder, S33)) in m and "33" in m for m in p), (folder, p)
@@ -183,7 +183,7 @@ for folder in ("decisions", "findings", "gaps"):
     # filename long, frontmatter slug short: still fails
     p = _run(_rec(folder, S33, "short"), name=SLUG_NAME)
     assert len(p) == 1 and "33" in p[0], (folder, p)
-p = _run({**_rec("decisions", "a" * 40), **_rec("gaps", S32)}, name=SLUG_NAME)
+p = _run({**_rec("docs/decisions", "a" * 40), **_rec("gaps", S32)}, name=SLUG_NAME)
 assert len(p) >= 1 and all("40" in m and "gaps" not in m for m in p), p  # only the long one
 
 print("OK: backtick slug citation checks passed")

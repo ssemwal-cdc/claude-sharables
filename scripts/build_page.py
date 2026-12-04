@@ -7,10 +7,13 @@
 The build rewrites the section between `#__BUILT:page__` and `#__END_BUILT:page__` in that
 script. The section holds two pages as raw strings:
 
-  PAGE_DEFAULT  the shell with its stylesheet and script inlined. The chat widget never runs a
-                <script src> written in the page, so this is the page a normal run publishes.
-  PAGE_CDN      the shell with each pinned tag kept as its CDN tag and no code inlined. A tag
-                that still holds a __PIN_ token has no CDN copy to point at, so it is inlined.
+  PAGE_DEFAULT  the shell with its stylesheet and script inlined, so the page carries no loader
+                code. The chat widget never runs a <script src> written in the page, so this is
+                the page a normal run publishes.
+  PAGE_CDN      the shell with its pinned stylesheet link and its script loader kept and no code
+                inlined. The loader is an inline <script id="dash-loader"> that creates the
+                dashboard script by code, which the widget does run. A link or loader that still
+                holds a __PIN_ token has no CDN copy to point at, so it is inlined.
 
 Comments are stripped from every page. Strings, template literals, regex literals and text
 nodes are kept byte for byte; the scan reads them as the language does, so a comment opener inside
@@ -33,9 +36,10 @@ TEMPLATE, CSS, JS = "dashboard_template.html", "dashboard.css", "dashboard.js"
 _REGEX_AFTER = set("(,=:[!&|?{};+-*%<>~^")
 _REGEX_WORDS = {"return", "typeof", "case", "do", "else", "in", "of", "void", "delete", "throw",
                 "new", "instanceof", "yield", "await"}
-# An asset tag in the shell: the stylesheet's <link> or the script's <script>, each named by data-dash.
+# An asset in the shell: the stylesheet's data-dash <link> tag, or the script's loader, an inline
+# <script id="dash-loader"> that creates the dashboard script by code.
 ASSET_TAG = re.compile(r'<link\b[^>]*\bdata-dash="css"[^>]*>'
-                       r'|<script\b[^>]*\bdata-dash="js"[^>]*></script>')
+                       r'|<script\b[^>]*\bid="dash-loader"[^>]*>.*?</script>', re.S)
 _OPEN = re.compile(r"""<!--|<(?P<n>script|style)\b(?:[^>"']|"[^"]*"|'[^']*')*>""", re.I)
 
 
@@ -259,7 +263,8 @@ def strip_html(src, keep=()):
 
 
 def fill_assets(tpl, css, js, inline_all):
-    """Replace each unpinned (or, with inline_all, every) asset tag by the asset's own bytes."""
+    """Replace each unpinned (or, with inline_all, every) asset tag or loader by the asset's own
+    bytes."""
     def one(m):
         kind = "css" if m.group(0).startswith("<link") else "js"
         if "__PIN_" not in m.group(0) and not inline_all:

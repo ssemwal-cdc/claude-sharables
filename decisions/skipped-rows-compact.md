@@ -15,7 +15,7 @@ Every Procore row, skipped or not, then loses the fields the page cannot use. `t
 - `wf` stays on `com` and `cco` rows only. A `com` row's link picks its collection from it. Every other row drops it.
 - `wfId` goes when it equals `id`.
 - `att` and `carried` go when empty. The page tests both for truth.
-- `campus` and `bldg` go only when the page would derive the same pair from `projLabel`. Otherwise both stay. The page takes `campus` from the first piece of a split on ` · `, and `bldg` from the text between the first and second ` · ` (`dashboard.js` ~:10). A skipped row never carried them, so its derivation is unchanged.
+- `campus` and `bldg` go only when the page would derive the same pair from `projLabel`. Otherwise both stay. The page takes `campus` from the first piece of a split on ` · `. It takes `bldg` from the text between the first and second ` · ` (`dashboard.js` ~:10). A skipped row never carried them, so its derivation is unchanged.
 
 Departs from: the planned cut list (campus and bldg on every row). A row whose project name holds ` · ` or starts with ` - ` keeps them, so the campus filter stays right. The cut list is the session's plan, not the owner's words. The owner's words were "safe cuts now, columnar later" (2026-12-03 13:16 CST).
 

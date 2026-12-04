@@ -125,3 +125,10 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `widget-not-artifact` | **Rule.** Render both dashboards with `show_widget`. | [`docs/decisions/widget-not-artifact.md`](../docs/decisions/widget-not-artifact.md) |
 | `workspace-folder-downloads` | **Rule.** Tell the reader to use Downloads as the workspace folder. | [`docs/decisions/workspace-folder-downloads.md`](../docs/decisions/workspace-folder-downloads.md) |
 | `xlsx-pin-target` | **Rule.** Target SheetJS 0.20.2, and keep the 0.18.5 pin until the new host executes. | [`docs/decisions/xlsx-pin-target.md`](../docs/decisions/xlsx-pin-target.md) |
+
+## Debts
+
+| Slug | Gist | Link |
+|---|---|---|
+| `asset-pin-red-run-noise` | In a copy with no `.git`, the asset-pin check reports "does not exist in this repo" for each pin. | [`docs/debts/asset-pin-red-run-noise.md`](../docs/debts/asset-pin-red-run-noise.md) |
+| `template-version-no-bump-rule` | A change to a dashboard asset can pass the version bump check with `TEMPLATE_VERSION` unchanged. | [`docs/debts/template-version-no-bump-rule.md`](../docs/debts/template-version-no-bump-rule.md) |

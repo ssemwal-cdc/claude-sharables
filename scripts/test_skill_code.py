@@ -154,10 +154,11 @@ Covered:
  42. Step 0, one file  - Step 0 copies and compares publish_dashboard.py only, and names the
                            three old files as left behind by an older version.
  43. No SHARED marker  - no `__SHARED:` text sits inside the generated section or a page.
- 44. Procore cut, fields - a published Procore row carries none of step, subtype, key, campus or
-                           bldg. The page derives campus and bldg from projLabel.
- 45. Procore cut, rules  - wf stays on com and cco rows only, wfId goes only when it equals id, and
-                           an empty att or carried goes while a non-empty one stays.
+ 44. Procore cut, fields - a published Procore row carries none of step, subtype or key.
+                           The page never reads them.
+ 45. Procore cut, rules  - wf stays on com and cco rows only, wfId goes only when it equals id, an
+                           empty att or carried goes, and campus and bldg go unless the name has its
+                           own " · " (then the row keeps both).
  46. Procore cut, render - with the cut fields put back, the page renders the same rows, links and
                            labels, and the 62-item page is smaller with the cut.
 
@@ -2475,8 +2476,12 @@ def test_netsuite_blank_id_no_link():
 # ------------------------------------ 44-46. Procore data trim (owner ruling 2026-12-03, safe cuts)
 # publish_dashboard.py drops fields no page reads from every published Procore row. The page
 # derives campus and bldg from projLabel when they are absent (dashboard.js, lines 9-13).
-CUT_ALWAYS = ("step", "subtype", "key", "campus", "bldg")
-CUT_DOCS = ("#C-ICR-A", "#C-ICR-B", "#C-INV", "#C-CCO-A", "#C-CCO-B", "#C-PO", "#C-WO", "#C-SKP")
+CUT_ALWAYS = ("step", "subtype", "key")
+CUT_DOCS = ("#C-ICR-A", "#C-ICR-B", "#C-INV", "#C-CCO-A", "#C-CCO-B", "#C-PO", "#C-WO", "#C-SKP",
+            "#C-PLAIN", "#C-KEEP-A", "#C-KEEP-B")
+# A name with its own " · " derives a different campus and bldg from projLabel, so the row keeps
+# both. Each pair here is what split_project reads from the name.
+CUT_KEEP = {"#C-KEEP-A": ("North · Yard", "Hall 7"), "#C-KEEP-B": ("South", "Hall 8 · Annex")}
 
 
 def _cut_items():
@@ -2484,7 +2489,8 @@ def _cut_items():
     attachment and no wfId, an icr with a wfId that differs from its id and no attachment, an inv,
     a cco with a wfId that differs from its id, an ungated cco with none, a PO and a WO with no
     wfId, and a skipped icr with only a carried file. Two campuses, and one item with no project
-    name. Every item is built from `_base`."""
+    name. Two items whose name has its own " · " keep campus and bldg, and a plain one drops both.
+    Every item is built from `_base`."""
     return {
         "icr-att": _base(itemId="101", docNo="#C-ICR-A", project="Campus 1 - Building 1",
                          supportRead=["pci-1.pdf"]),
@@ -2506,13 +2512,19 @@ def _cut_items():
         "skp": _base(itemId="501", docNo="#C-SKP", project="Campus 1 - Building 1",
                      verdict="skipped", head="", facts=[], supportRead=[],
                      supportCarried=["old-e.pdf"]),
+        "keep-a": _base(itemId="601", docNo="#C-KEEP-A", project="North · Yard - Hall 7",
+                        supportRead=[]),
+        "keep-b": _base(itemId="602", docNo="#C-KEEP-B", project="South - Hall 8 · Annex",
+                        supportRead=[]),
+        "plain": _base(itemId="603", docNo="#C-PLAIN", project="Campus 1 - Building 1",
+                       supportRead=[]),
     }
 
 
 def test_cut_always_fields():
-    """A published Procore row carries none of step, subtype, key, campus or bldg. The page never
-    reads the first three, and it derives the last two from projLabel. Every row is checked, the
-    skipped rows too, because their compact list is a key set of its own."""
+    """A published Procore row carries none of step, subtype or key. The page never reads them.
+    Every row is checked, the skipped rows too, because their compact list is a key set of its
+    own. campus and bldg are checked in test_cut_conditional_fields."""
     d = tempfile.mkdtemp(dir=_run_folder())
     try:
         r, out = _publish_log(d, _cut_items())
@@ -2537,8 +2549,9 @@ def test_cut_always_fields():
 
 def test_cut_conditional_fields():
     """wf stays on com and cco rows only. wfId goes only when it equals the record's id. An empty
-    att or carried goes, and a non-empty one stays. Each rule is checked both ways, so a cut that
-    drops too much goes red as well as one that drops too little."""
+    att or carried goes, and a non-empty one stays. campus and bldg go when projLabel derives them,
+    and stay when the name has its own " · " and would derive them differently. Each rule is
+    checked both ways, so a cut that drops too much goes red as well as one that drops too little."""
     wf_drop = ("#C-ICR-A", "#C-ICR-B", "#C-INV", "#C-SKP")
     wf_keep = ("#C-PO", "#C-WO", "#C-CCO-A", "#C-CCO-B")
     wfid_drop = ("#C-ICR-A", "#C-INV", "#C-CCO-B", "#C-PO", "#C-WO", "#C-SKP")
@@ -2574,6 +2587,12 @@ def test_cut_conditional_fields():
         check("cut rules: an empty carried is dropped", not leaked, leaked)
         lost = sorted(doc for doc, v in carried_keep.items() if rows[doc].get("carried") != v)
         check("cut rules: a non-empty carried stays", not lost, lost)
+        lost = sorted(doc for doc, (camp, bldg) in CUT_KEEP.items()
+                      if (rows[doc].get("campus"), rows[doc].get("bldg")) != (camp, bldg))
+        check("cut rules: a name with its own ' · ' keeps campus and bldg", not lost, lost)
+        leaked = sorted(doc for doc in CUT_DOCS if doc not in CUT_KEEP
+                        and ("campus" in rows[doc] or "bldg" in rows[doc]))
+        check("cut rules: campus and bldg go when projLabel derives them", not leaked, leaked)
     finally:
         shutil.rmtree(d, ignore_errors=True)
 
@@ -2609,11 +2628,12 @@ def test_cut_render_same():
     """With the cut fields put back, the page renders the same rows, links and labels, and the cut
     leaves the 62-item page smaller. The clock is pinned: no day count reads the real date (P5).
     The mixed queue has a skipped row whose compact list hid step, campus and bldg before the cut,
-    so its bytes are not compared, only its render. The empty queue is a control (P8)."""
+    so its bytes are not compared, only its render. Its two keep rows render their own campus and
+    bldg, which the cut leaves in place. The empty queue is a control (P8)."""
     mod = _load_publish(PC, "cut_render")
     now = (2026, 12, 3, 12)
     queues = (
-        ("mixed", _cut_items(), None, ("Campus 1", "Campus 2"),
+        ("mixed", _cut_items(), None, ("Campus 1", "Campus 2", "North · Yard", "South"),
          ("/tools/invoicing/requisitions/", "commitment_contract_change_orders/",
           "/project/commitments/work_order_contracts/",
           "/project/commitments/purchase_order_contracts/", "/tools/generic-tool/details/")),

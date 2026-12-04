@@ -3552,6 +3552,33 @@ def _is_pinned_link(attrs):
             and attrs.get("crossorigin") == "anonymous")
 
 
+def _loader_pinned(root, body):
+    """A loader body that creates dashboard.js by code, read by the pin check's own reader,
+    shared_blocks._loader_parts: one src, which is the commit-pinned dashboard.js URL, one sha384
+    integrity, and crossOrigin "anonymous" set in the code."""
+    import shared_blocks as sb
+    parts = sb._loader_parts(body)
+    if parts is None or parts[3]:
+        return False
+    srcs, sris, anon, _loose = parts
+    return (len(srcs) == 1 and _pinned_url(root).fullmatch(srcs[0][0]) is not None
+            and len(sris) == 1 and sris[0][0].startswith("sha384-") and anon == 1)
+
+
+def _tags_pinned(root, tags):
+    """The shell's two asset tags, checked by kind. The stylesheet link is a tag: a pinned CDN tag
+    with integrity and crossorigin. The loader is an inline script that creates dashboard.js by
+    code, so its body is read by the pin check's reader, which finds crossOrigin set in the code,
+    not as an attribute."""
+    links = [t for t in tags if t.startswith("<link")]
+    loaders = [t for t in tags if t.startswith("<script")]
+    if len(tags) != 2 or len(links) != 1 or len(loaders) != 1:
+        return False
+    body = re.search(r">(.*)</script>\Z", loaders[0], re.S)
+    return (_is_pinned_cdn_tag(links[0]) and body is not None
+            and _loader_pinned(root, body.group(1)))
+
+
 def _shipped_cases():
     """The two shipped shells: (name, plugin root, log file, a full-size log, an empty log)."""
     return (("procore", PC, "_procore_review_log.json", _big_procore_log(), _EMPTY_PROCORE),
@@ -3638,8 +3665,7 @@ def test_pinned_shell_publishes_cdn_tags():
             check("%s pinned shell (%s): the page carries exactly the shell's two tags"
                   % (name, size), page_tags == shell_tags, page_tags)
             check("%s pinned shell (%s): each tag is a pinned CDN tag with integrity and crossorigin"
-                  % (name, size), len(page_tags) == 2 and all(_is_pinned_cdn_tag(t) for t in page_tags),
-                  page_tags)
+                  % (name, size), _tags_pinned(root, page_tags), page_tags)
             page = _dash_elements(html)
             check("%s pinned shell (%s): the page writes exactly one data-dash tag, the stylesheet link"
                   % (name, size), [t for t, _ in page] == ["link"], [t for t, _ in page])

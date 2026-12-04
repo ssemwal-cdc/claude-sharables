@@ -46,12 +46,12 @@ ul.f li{margin:1px 0}
 button{font-weight:500;font-size:12.5px;line-height:1.2;font-family:inherit;padding:7px 13px;background:transparent;border:1px solid var(--ctl);border-radius:var(--r);color:var(--ink);cursor:pointer;transition:background .15s ease,border-color .15s ease,color .15s ease}
 button:hover{background:var(--sunk);border-color:var(--ctl2)}
 button:focus-visible{outline:2px solid var(--acc-fg);outline-offset:2px}
-/* retired: see actionable-retired/netsuite-approval-review/dashboard_template.cut.html, review-only-mode */
+/* retired: see branch archive/actionable-retired, actionable-retired/netsuite-approval-review/dashboard_template.cut.html, review-only-mode */
 input[type=text]{width:100%;font-weight:400;font-size:13px;font-family:inherit;padding:8px 11px;border:1px solid var(--ctl);border-radius:var(--r);margin-top:10px;background:var(--card);color:var(--ink)}
 input[type=text]:focus{border-color:var(--acc-fg);outline:2px solid var(--acc-bg)}
 a{color:var(--acc-fg);text-decoration:none;font-size:12.5px}
 a:hover{text-decoration:underline}
-/* retired: see actionable-retired/netsuite-approval-review/dashboard_template.cut.html, review-only-mode */
+/* retired: see branch archive/actionable-retired, actionable-retired/netsuite-approval-review/dashboard_template.cut.html, review-only-mode */
 .topright{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:flex-end}
 .note{font-size:12.5px;color:var(--ink3);margin:6px 0 0}
 .banner{border-radius:var(--r2);padding:12px 15px;margin-bottom:14px;font-size:13.5px}

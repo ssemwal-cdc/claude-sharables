@@ -3,7 +3,6 @@
   "kinds": {
     "plugins": {"path": "plugins"},
     "scripts": {"path": "scripts"},
-    "actionable-retired": {"path": "actionable-retired"},
     "findings": {"path": "findings"},
     "gaps": {"path": "gaps"},
     "decision-records": {"path": "decisions"}

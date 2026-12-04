@@ -1345,7 +1345,7 @@ def test_dashboard_view():
         check("%s: the date comparator handles both-null" % label,
               "if(ad==null&&bd==null)return 0;" in js)
 
-        # retired: see actionable-retired/scripts/test_skill_code.cut.py, review-only-mode
+        # retired: see branch archive/actionable-retired, actionable-retired/scripts/test_skill_code.cut.py, review-only-mode
         # Execute mode is gone, so no part of the page may carry a decision control or the
         # batched bar those controls fed. review-only-mode, execute mode retired.
         check("%s: no per-item mark control survives" % label,

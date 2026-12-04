@@ -89,7 +89,7 @@ function toFilters(){
 // before a glance: where you are in the filter, and one press back to the real controls. The
 // whole bar is aria-hidden with tabindex="-1" throughout, because it duplicates controls that
 // are already in the page and a screen reader gains nothing from meeting them twice.
-// It once mirrored the execute button too - retired, see actionable-retired/_shared/
+// It once mirrored the execute button too - retired, see branch archive/actionable-retired, actionable-retired/_shared/
 // dash-header-mirror.block, review-only-mode.
 function floatPaint(){
   var fh=document.getElementById("floathdr");

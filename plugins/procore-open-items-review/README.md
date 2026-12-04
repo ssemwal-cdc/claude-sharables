@@ -82,8 +82,8 @@ unreadable". That phrase reads identically whether the file was a scan, a
 spreadsheet or a link that timed out. Entire formats went unreviewed with
 nothing in the log to show it. The reason is now specific enough to act on.
 
-Execute mode was retired on 2026-09-18. Its prose and code sit in
-`actionable-retired/` at the repo root.
+Execute mode was retired on 2026-09-18. Its prose and code live on
+branch `archive/actionable-retired`.
 
 ## The dashboard
 

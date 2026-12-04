@@ -2299,10 +2299,6 @@ def _nsrp_publish(items, tpl_edit=None):
 
 
 # ------------------------------------ 19. field-run changes (owner ruling 2026-10-07)
-SKIPPED_KEYS = {"key", "id", "pid", "cid", "kind", "subtype", "toolId", "wf", "type", "doc",
-                "vendor", "projLabel", "amt", "due", "verdict", "head", "att", "carried"}
-
-
 def _publish_log(d, items, name="index.html", inline=True, log=None):
     """Publish a Procore log in `d`. `inline` (the default) passes --inline, so the page carries
     its code whatever the shell's pin, and every caller that reads the page sees the same page.
@@ -2332,7 +2328,7 @@ def _base(**kw):
 def test_field_run():
     """Skipped rows are compact, the page carries no comments, no widget.html, a blank
     commitmentId is announced and linkless, and thin-warning ignores skipped rows."""
-    d = tempfile.mkdtemp()
+    d = tempfile.mkdtemp(dir=_run_folder())
     try:
         r, out = _publish_log(d, {
             "clr": _base(docNo="#CLR"), "flg": _base(docNo="#FLG", verdict="flagged"),
@@ -2341,7 +2337,10 @@ def test_field_run():
             "skp": _base(docNo="#SKP", verdict="skipped", head="", facts=[],
                          supportCarried=["old.pdf"]),
             "Req:INV1": _base(docNo="#INV", kind="inv", commitmentId=""),
-            "Req:CCO1": _base(docNo="#CCO", kind="cco", wfId="5", commitmentId="")})
+            "Req:CCO1": _base(docNo="#CCO", kind="cco", wfId="5", commitmentId=""),
+            "skc": _base(docNo="#SKC", kind="com", commitmentId="402",
+                         wfType="PurchaseOrderContract", verdict="skipped", head="", facts=[],
+                         supportRead=["po.pdf"], supportCarried=["old.pdf"])})
         if r.returncode != 0:
             check("field run: publish script runs", False, (r.stderr or r.stdout)[-200:])
             return
@@ -2357,16 +2356,25 @@ def test_field_run():
         check("field run: <div id=\"__complete\" marker intact", '<div id="__complete"' in text)
         items = {i["doc"]: i for i in json.loads(
             re.search(r"/\*__REVIEW_DATA__\*/(.*?)/\*__END__\*/", text, re.S).group(1))["items"]}
-        check("field run: injected items intact", len(items) == 7, len(items))
+        check("field run: injected items intact", len(items) == 8, len(items))
 
         # 2. skipped is compact; the rest are not
-        # The history keys (`hist`, `cause`, item 30) are the only other compact keys a skipped row
-        # may carry; item 30 checks that they are there.
+        # The history keys (`hist`, `cause`, item 30) are the compact keys a skipped row may carry
+        # beyond SKIPPED_KEYS; item 30 checks that they are there, so they are set aside here. The
+        # expected keys are the constant itself (building-allow-list-is-the-constant). The icr row
+        # is short of wf only: trim_unread keeps wf on com and cco rows alone.
+        mod = _load_publish(PC, "field_run")
+        keys = set(mod.SKIPPED_KEYS) - {"hist", "cause"}
         compact = set(items["#SKP"]) - {"hist", "cause"}
-        check("field run: skipped item carries no key outside the compact list",
-              compact <= SKIPPED_KEYS, sorted(compact - SKIPPED_KEYS))
+        icr_keys = keys - {"wf"}
+        check("field run: skipped icr row carries exactly the compact keys it has",
+              compact == icr_keys,
+              "extra %s, missing %s" % (sorted(compact - icr_keys), sorted(icr_keys - compact)))
+        com = set(items["#SKC"]) - {"hist", "cause"}
+        check("field run: skipped com row carries every compact key, wf included",
+              com == keys, "extra %s, missing %s" % (sorted(com - keys), sorted(keys - com)))
         must = {"id", "pid", "cid", "kind", "type", "doc", "vendor", "projLabel", "amt", "due",
-                "verdict", "head"}
+                "verdict", "head", "toolId"}
         check("field run: skipped item keeps the keys the page reads",
               must <= compact, sorted(must - compact))
         for doc in ("#CLR", "#FLG", "#TIE", "#UNG"):

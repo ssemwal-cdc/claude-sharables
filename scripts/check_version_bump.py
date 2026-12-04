@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Enforce the bump D43 cannot enforce: a skill that changes must raise its version.
 
-D43 (decisions/skill-version-lines.md) makes validate.py assert the four version
+D43 (docs/decisions/skill-version-lines.md) makes validate.py assert the four version
 sites agree with each other. It says outright: "It cannot enforce the bump." PR #19
 (2026-09-16) proved the gap real - both skills gained a new Absolute rule and Step 9,
 and the version line on each stayed exactly where it was.

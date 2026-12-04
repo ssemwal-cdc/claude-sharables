@@ -166,7 +166,7 @@ with a `git-subdir` source pointing at `plugins/<name>`. Then run
 `python3 scripts/validate.py`.
 
 The layout rules are three decisions. D4, git-subdir sources. D9, no version
-field. D56, prerequisite bucket. Records live under `decisions/`, `findings/`
+field. D56, prerequisite bucket. Records live under `docs/decisions/`, `findings/`
 and `gaps/`.
 
 ## Checks

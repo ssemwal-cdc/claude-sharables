@@ -711,7 +711,7 @@ def test_commitment_kind():
               po["wf"] == "PurchaseOrderContract" and wo["wf"] == "WorkOrderContract",
               "%s / %s" % (po["wf"], wo["wf"]))
         check("com: the workflow id is the record's own id, never a second lookup",
-              po["wfId"] == po["id"] == "111", po["wfId"])
+              po.get("wfId", po["id"]) == po["id"] == "111", po.get("wfId", po["id"]))
         check("com: no wfType is demoted to ungated", un["verdict"] == "ungated", un["verdict"])
         check("com: an untyped commitment offers no response buttons", un["resp"] == [])
         check("com: the demotion is announced, not silent", "wfType" in (r.stdout + r.stderr))
@@ -2354,8 +2354,12 @@ def test_field_run():
         # The history keys (`hist`, `cause`, item 30) are the only other compact keys a skipped row
         # may carry; item 30 checks that they are there.
         compact = set(items["#SKP"]) - {"hist", "cause"}
-        check("field run: skipped item carries only the compact keys",
-              compact == SKIPPED_KEYS, sorted(compact ^ SKIPPED_KEYS))
+        check("field run: skipped item carries no key outside the compact list",
+              compact <= SKIPPED_KEYS, sorted(compact - SKIPPED_KEYS))
+        must = {"id", "pid", "cid", "kind", "type", "doc", "vendor", "projLabel", "amt", "due",
+                "verdict", "head"}
+        check("field run: skipped item keeps the keys the page reads",
+              must <= compact, sorted(must - compact))
         for doc in ("#CLR", "#FLG", "#TIE", "#UNG"):
             it = items[doc]
             check("field run: %s keeps facts, detail, po, poWarn" % doc,

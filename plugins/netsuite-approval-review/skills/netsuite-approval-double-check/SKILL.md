@@ -1,11 +1,11 @@
 ---
 name: netsuite-approval-double-check
-description: v54 — Financial double-check of the NetSuite bills, purchase orders and change orders in your approval queue. Published to a live dashboard widget in chat. Trigger on "run my approval check," "check my NetSuite queue," or "double check my bills". Also trigger on "review my change orders to approve", "run the daily approval review", or any mention of the NetSuite approval dashboard, items pending approval, the dashboard's re-run button, or a request for a fresh snapshot of the queue. Reads each attachment in the page without downloading it. Verifies the math and the support. Cross-checks the real purchase order and billing history. Publishes a clear, history open or flagged verdict per item. Read-only: no approve, approve with notes, or reject. No write to NetSuite by connector or UI. No decision controls on the dashboard. Every verdict is a recommendation. The approval stays yours to make in NetSuite.
+description: v55 — Financial double-check of the NetSuite bills, purchase orders and change orders in your approval queue. Published to a live dashboard widget in chat. Trigger on "run my approval check," "check my NetSuite queue," or "double check my bills". Also trigger on "review my change orders to approve", "run the daily approval review", or any mention of the NetSuite approval dashboard, items pending approval, the dashboard's re-run button, or a request for a fresh snapshot of the queue. Reads each attachment in the page without downloading it. Verifies the math and the support. Cross-checks the real purchase order and billing history. Publishes a clear, history open or flagged verdict per item. Read-only: no approve, approve with notes, or reject. No write to NetSuite by connector or UI. No decision controls on the dashboard. Every verdict is a recommendation. The approval stays yours to make in NetSuite.
 ---
 
 # NetSuite Approval Double-Check
 
-**Skill version 54 — 2026-12-03.** This installed file is a snapshot. The current number is the Version column of the repo README on GitHub, at github.com/ssemwal-cdc/claude-sharables. When asked for the version, report this line and leave the comparison to the reader. A higher number there means that this copy is stale, and the fix is updating or reinstalling the plugin. Never add a version field to `plugin.json`.
+**Skill version 55 — 2026-12-03.** This installed file is a snapshot. The current number is the Version column of the repo README on GitHub, at github.com/ssemwal-cdc/claude-sharables. When asked for the version, report this line and leave the comparison to the reader. A higher number there means that this copy is stale, and the fix is updating or reinstalling the plugin. Never add a version field to `plugin.json`.
 
 Review every bill, purchase order and change order in the user's NetSuite approval queue. Verify each item's math and the adequacy of its supporting document. Cross-check against the real purchase order and billing history. Publish a per-item verdict to the dashboard. Output goes to an inline dashboard widget, not to chat. The final reply in chat is one headline line.
 
@@ -13,7 +13,7 @@ Review every bill, purchase order and change order in the user's NetSuite approv
 **Short progress messages in chat during a run are allowed.** Keep each to one line. The headline-only rule applies to the final reply. It carries one headline line and no findings.
 <!--__END_SHARED:skill-chat-progress__-->
 
-<!-- retired: see actionable-retired/netsuite-approval-review/SKILL.md.cut.md, review-only-mode -->
+<!-- retired: see branch archive/actionable-retired, actionable-retired/netsuite-approval-review/SKILL.md.cut.md, review-only-mode -->
 
 ## Absolute rules
 
@@ -27,7 +27,7 @@ Review every bill, purchase order and change order in the user's NetSuite approv
 - **Never copy identity between people.** The employee internal id in `config.me` scopes the whole review. Using someone else's shows them a queue that is not theirs.
 - **`config.focus` changes what is checked and what leads the write-up.** It never changes what a verdict means, and it authorises nothing. Emphasis reorders and rewords `head`, `facts`, `poContext` and `detail`. It never alters a `verdict`, drops a finding, or edits a figure.
 - If deeper review would require actions beyond reading, say so in the verdict and ask first.
-<!-- retired: see actionable-retired/netsuite-approval-review/SKILL.md.cut.md, review-only-mode -->
+<!-- retired: see branch archive/actionable-retired, actionable-retired/netsuite-approval-review/SKILL.md.cut.md, review-only-mode -->
 - **This skill owns exactly one state file:** `NetSuite Approval Checks/_netsuite_review_log.json`. Never read or write the Procore skill's log. Never let Procore records into yours. Move a foreign record to a `_quarantined` block, say so in chat, and carry on. Never merge one into `items`, and never act on one.
 - **A refused Step 0 write makes every run a first run.** That is the accepted cost of a folder that cannot be written to.
 - **A cloud-sync conflict copy is a third state.** A file such as `_netsuite_review_log-DESKTOP-AB12CD.json` or `_netsuite_review_log (1).json` is this skill's own log with a diverged history. It is neither a foreign record nor the canonical file. The canonical path stays the only file read for `items` and `actions`, and the only one ever written. From a conflict copy, adopt `config` keys the canonical file lacks and nothing else. Say in the run report that you did, naming both files. Never merge its `items` or its `actions`. Leave the copy where it is and say so once.
@@ -676,7 +676,7 @@ Add a second line only if something blocked the run. That includes a login redir
 
 - **Never present a lens's checks as though they ran.**
 - **This applies to lenses only. It never applies to `core`.** **A capability the user chose is informative. One they were never given is an apology.** Say it once per run, at the start. Never on an item, in a verdict, in a warning line or in a detail paragraph.
-<!-- retired: see actionable-retired/netsuite-approval-review/SKILL.md.cut.md, review-only-mode -->
+<!-- retired: see branch archive/actionable-retired, actionable-retired/netsuite-approval-review/SKILL.md.cut.md, review-only-mode -->
 
 ## Step 8 — Close
 

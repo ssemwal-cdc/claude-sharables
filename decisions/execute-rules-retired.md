@@ -13,7 +13,7 @@ date: 2026-10-16
 
 **Argument.**
 
-The owner ruled this on 2026-10-16. Execute mode was retired under D91, review-only plugins. The rules for it had separate records. Each record kept its own retired text. The records check refuses that text. The eleven records are folded into this one. Git keeps the old files. Their prose and code sit in `actionable-retired/`.
+The owner ruled this on 2026-10-16. Execute mode was retired under D91, review-only plugins. The rules for it had separate records. Each record kept its own retired text. The records check refuses that text. The eleven records are folded into this one. Git keeps the old files. Their prose and code live on branch `archive/actionable-retired`.
 
 The retired rules, each with its old id:
 

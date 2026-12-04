@@ -222,7 +222,7 @@ function recUrl(it){
   if(!tid) return "";
   return "https://app.procore.com/webclients/host/companies/"+CO+"/projects/"+it.pid+"/tools/generic-tool/details/"+it.id+"?tool_id="+tid;
 }
-// retired: see actionable-retired/procore-open-items-review/dashboard_template.cut.html, review-only-mode
+// retired: see branch archive/actionable-retired, actionable-retired/procore-open-items-review/dashboard_template.cut.html, review-only-mode
 
 var STALE_NOTE=" — this snapshot is getting old. Procore may have moved on; re-check before acting on anything below.";
 // Split out of render() so the 60s tick can age this without rebuilding the queue.
@@ -446,7 +446,7 @@ function pwtog(id,btn){var t=document.getElementById("pw"+id);if(!t)return;
   t.className=open?"txt":"txt open";btn.textContent=open?"more":"less"}
 function tog(id,btn){var d=document.getElementById("det"+id);var open=d.style.display==="block";d.style.display=open?"none":"block";btn.textContent=open?"Show detail":"Hide detail"}
 function skTog(key,open){if(open)skipOpen[key]=1;else delete skipOpen[key]}
-// retired: see actionable-retired/procore-open-items-review/dashboard_template.cut.html, review-only-mode
+// retired: see branch archive/actionable-retired, actionable-retired/procore-open-items-review/dashboard_template.cut.html, review-only-mode
 function fullDetail(id){var it=byId(id);
   say("Show me the full detail text for Procore item "+it.doc+" (id "+it.id+") exactly as it is written in the review log. Read-only: quote it and change nothing.")}
 function sendRun(){say("Re-run my Procore open items review now.")}
@@ -456,7 +456,7 @@ function reviewSupport(id){var it=byId(id);
   say("Read every PCI attached to Procore change order package "+it.doc+" (id "+it.id+", project id "+it.pid+"), tie each one to a line item, confirm the PCI totals sum to the package grand total, and flag any line without support or any PCI without a line. Then update the dashboard. Do not respond to the item.");}
 function say(t){if(window.sendPrompt)window.sendPrompt(t)}
 
-// retired: see actionable-retired/procore-open-items-review/dashboard_template.cut.html, review-only-mode
+// retired: see branch archive/actionable-retired, actionable-retired/procore-open-items-review/dashboard_template.cut.html, review-only-mode
 //__SHARED:dash-band-track__
 // ---- the host's visible band, and the floating header that rides it ---------------------
 // This frame does not scroll. It is sized to its own content and the HOST page scrolls, so
@@ -549,7 +549,7 @@ function toFilters(){
 // before a glance: where you are in the filter, and one press back to the real controls. The
 // whole bar is aria-hidden with tabindex="-1" throughout, because it duplicates controls that
 // are already in the page and a screen reader gains nothing from meeting them twice.
-// It once mirrored the execute button too - retired, see actionable-retired/_shared/
+// It once mirrored the execute button too - retired, see branch archive/actionable-retired, actionable-retired/_shared/
 // dash-header-mirror.block, review-only-mode.
 function floatPaint(){
   var fh=document.getElementById("floathdr");
@@ -571,7 +571,7 @@ if(window.ResizeObserver){
 } else { bandBuild(); }
 //__END_SHARED:dash-band-track__
 //__SHARED:dash-render-tail__
-// retired: see actionable-retired/_shared/dash-render-tail.cut.block, review-only-mode
+// retired: see branch archive/actionable-retired, actionable-retired/_shared/dash-render-tail.cut.block, review-only-mode
 render();
 // The tick ages the freshness line and flips the Snapshot pill. It must NEVER call
 // render(), which rebuilds #rows from scratch: that silently collapsed every expanded

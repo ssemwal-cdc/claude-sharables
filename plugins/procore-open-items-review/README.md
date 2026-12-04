@@ -46,6 +46,12 @@ the scope, the rate and the counterparty are the right ones is left to you.
 Each item lands as clear, flagged, tied, skipped or gate-unknown. Skipped is a
 real verdict. An item with no support attached is not ready for review. So it
 is not approved, not rejected, and not given a verdict it has not earned.
+The dashboard groups skipped items by cause, so items with the same blank field
+read as one row.
+
+Each row also says how it stands against the last review. It reads New,
+Changed with what changed, or Unchanged since last review. A Flagged, Skipped or
+Gate unknown row also says how many days that verdict has held.
 
 Tied is a fifth verdict, for one narrow case. Every core check that could run
 agreed, and exactly one field is blank in Procore. That is genuinely different

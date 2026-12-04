@@ -27,9 +27,8 @@ Covered:
                            are budgeted by whole sheets, include hidden sheets, drop
                            long-digit rows without taking the real row beside them, and
                            read an unevaluated formula as blank, never 0.
-  7. template version   - each publish script's TEMPLATE_VERSION matches the marker
-                           in its sibling template. A mismatch stops the run: non-zero
-                           exit, no page, and a message that the copies are out of date.
+  7. template version   - retired with the run-time refusal: one file cannot mix versions.
+                           Its place is taken by 30-35.
   8. PO identity rules  - the NetSuite SKILL.md resolves a bill's PO from the
                            transaction linkage, not from the typed `custbody3`
                            reference. Guards the exact queries whose absence
@@ -110,17 +109,57 @@ Covered:
                            sets __dashOK, inline and CDN.
  27. Shell assets        - shared_blocks' verdict check fails a shell (data-dash= tags) that
                            has no dashboard.js beside it.
- 28. Pinned shell       - a shipped pinned shell, published with --cdn, carries exactly
-                           its two CDN tags (integrity, crossorigin) and no asset bytes, at an
-                           empty and a full-size queue. An --inline control holds the code.
+ 28. Pinned shell       - a shipped pinned shell, published with --cdn, writes exactly its one
+                           pinned stylesheet link (integrity, crossorigin) and no script tag, and
+                           no asset bytes, at an empty and a full-size queue. An --inline control
+                           holds the code. The script is created by code (case 35).
  29. Default inline     - a shipped pinned shell, published with no flag, inlines its stylesheet
                            and script: no data-dash tag, no CDN URL, every code line in the page.
                            --inline publishes the same page byte for byte.
+ 30. Item history labels - each row's New, Changed, `since` and Unchanged label on both dashboards
+                           (owner ruling 2026-11-30), with publish's `hist` key. The clock is pinned
+                           and the zone is UTC. Grouped Procore skips keep their counts and the
+                           Read and Carried lists. A log with no history fields still publishes.
+ 31. Stamp on publish  - a successful publish sets lastPublishedRunTime to lastRunTime on both
+                           dashboards, at an empty and a full queue. An equal stamp is not written
+                           again. An aborted run writes no page and leaves the log unchanged. A log
+                           that refuses the stamp write still publishes, with a stderr note.
+ 32. Demoted last verdict - the last review's verdict goes through the same demotion as this run's,
+                           so a row demoted on every run never reads Changed (Procore). NetSuite's
+                           history-open with no warning publishes as flagged, and a different last
+                           verdict stays as the log has it.
+ 33. First review line  - the footer's first-run line is exactly "First review: labels start with
+                           the next run." on both dashboards.
+ 34. Skip lead line     - Procore's skipped section leads with "Grouped by cause." and no "open a
+                           cause" clause.
+ 35. CDN script by code - the --cdn page's guard creates the dashboard script by code and attaches
+                           it: its src is the commit-pinned dashboard.js URL, its integrity is
+                           sha384 of 64 base64 characters, its crossOrigin is anonymous. Read in
+                           the harness at the widget's state (readyState complete).
+ 36. CDN banner paths   - the created script's error event draws the one CDN banner, which names
+                           cdn.jsdelivr.net and hides .wrap. A script that never reports, with
+                           __dashOK unset, draws it at the guard's 8 s CDN wait, not before.
+ 37. Default no script  - control: the default publish has no code that creates a script, and the
+                           --cdn page's inline scripts run in the harness with no error.
+ 38. Lone script      - the shipped publish script is the whole run: copied alone into an
+                           empty folder beside its log, it publishes at an empty and a full-size
+                           queue, default and --cdn. Stale files left beside it are never read.
+ 39. Generated section - scripts/build_page.py writes the page into a section of each shipped
+                           publish script. `shared_blocks.py --check` names a stale section, and
+                           `--sync` rebuilds it. Each script carries exactly one section.
+ 40. Build keeps text  - comment openers inside strings, a multi-line template literal, a lone
+                           quote in text and a regex literal survive the build byte for byte.
+                           A `'''` and a trailing backslash in the sources are refused by name.
+ 41. Shipped limits    - the publish script stays under 2,000 lines, each line under 2,000 chars.
+ 42. Step 0, one file  - Step 0 copies and compares publish_dashboard.py only, and names the
+                           three old files as left behind by an older version.
+ 43. No SHARED marker  - no `__SHARED:` text sits inside the generated section or a page.
 
 Usage:  python3 scripts/test_skill_code.py
-Needs node on PATH for 1-3, 16, 18, 21 and 25; those are skipped with a notice if it is missing.
+Needs node on PATH for 1-3, 16, 18, 21, 25, 30, 33, 34 and 35-37; those are skipped with a notice if it is missing.
 """
-import ast, atexit, json, os, re, shutil, subprocess, sys, tempfile, time, uuid
+import ast, atexit, json, os, re, shutil, stat, subprocess, sys, tempfile, time, uuid
+from html.parser import HTMLParser
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NS = os.path.join(REPO, "plugins/netsuite-approval-review/skills/"
@@ -132,7 +171,8 @@ failures = []
 
 
 def check(name, ok, detail=""):
-    print(("  PASS  " if ok else "  FAIL  ") + name + (("  - " + str(detail)) if detail and not ok else ""))
+    # The label starts the line: bin/red-run's classifier reads a column-0 FAIL as an assertion.
+    print(("PASS  " if ok else "FAIL  ") + name + (("  - " + str(detail)) if detail and not ok else ""))
     if not ok:
         failures.append(name)
 
@@ -226,9 +266,9 @@ def extract_fn(src, name):
     sys.exit("ABORT: unbalanced braces extracting %r" % name)
 
 
-# A published page is built from three files: the shell (markup, data block and guard), its
-# stylesheet and its script. publish_dashboard.py inlines the stylesheet and the script, so a
-# test that publishes copies all four, and a text read names the file that holds the thing.
+# A published page is built into publish_dashboard.py from three source files: the shell (markup,
+# data block and guard), its stylesheet and its script. A run needs only the publish script. A test
+# copies all four so it can rebuild the page and read the file that holds the thing.
 ASSET_FILES = ("publish_dashboard.py", "dashboard_template.html", "dashboard.css", "dashboard.js")
 
 
@@ -683,61 +723,442 @@ def test_commitment_kind():
         shutil.rmtree(d, ignore_errors=True)
 
 
-# ------------------------------------------------------- 7. template version
-def _marker_in(text):
-    m = re.search(r"layout template (v\d+)", text)
-    return m.group(1) if m else None
+# ------------------------------------- 38-43. the one-file publish script and its build
+# Contract the builder implements (owner rulings 2026-11-30 and 2026-12-03). Every case here runs
+# the build or the shipped script as a subprocess, so a missing build is a failed check, never an
+# import error.
+#   scripts/build_page.py <assets dir>  reads dashboard_template.html, dashboard.css and dashboard.js
+#     in that folder, and rewrites the section between `#__BUILT:page__` and `#__END_BUILT:page__`
+#     in that folder's publish_dashboard.py. Exit 0 on success.
+#   A refusal exits non-zero, writes no section, and its output names the file and the cause:
+#     `'''` in the content ....... the output holds "'''"
+#     a trailing backslash ....... the output holds "trailing backslash"
+#     the output never holds "Traceback".
+#   The shipped publish script reads no other asset file at run time.
+#   `shared_blocks.py --check` fails on a stale section, and its output names "BUILT:page" and the
+#     script's path. `shared_blocks.py --sync` runs the build after the block sync.
+BUILT_BEGIN = "#__BUILT:page__"
+BUILT_END = "#__END_BUILT:page__"
+BUILD = os.path.join(REPO, "scripts", "build_page.py")
+# Source text a comment scanner must keep whole, and comments it must drop. The template literal's
+# `//` line is the one a whole-line strip eats.
+TRICKY_JS = ('var __t1 = "/* not a comment */ // nor this one";\n'
+             "var __t2 = 'http://h//p';\n"
+             "var __t3 = /^ · | · $/;\n"
+             "var __t4 = `\n"
+             "// a line inside a template literal\n"
+             "/* text inside a literal */`;\n"
+             "var __t5 = '/* no */';/* gone t */ var __t6 = \"data:x;//y /* z */\";\n"
+             "/* gone block */\n"
+             "// gone line\n")
+TRICKY_CSS = ('.__t7{background:url("data:x;//y /* z */")}\n'
+              "/* gone css */\n")
+KEEP = ('var __t1 = "/* not a comment */ // nor this one";', "var __t2 = 'http://h//p';",
+        "var __t3 = /^ · | · $/;", "// a line inside a template literal",
+        "/* text inside a literal */`;",
+        "var __t5 = '/* no */'; var __t6 = \"data:x;//y /* z */\";",
+        '.__t7{background:url("data:x;//y /* z */")}', "<p>Don't</p>")
+GONE = ("/* gone block */", "// gone line", "/* gone t */", "/* gone css */")
+OLD_CODE_FILES = ("dashboard_template.html", "dashboard.css", "dashboard.js")
 
 
-def _marker(path):
-    return _marker_in(open(path, encoding="utf-8").read())
+def _section(text):
+    """The generated section's text, or None when the script carries no section."""
+    b, e = text.find(BUILT_BEGIN), text.find(BUILT_END)
+    return text[b:e] if b >= 0 and e > b else None
 
 
-def _script_version(root):
-    m = re.search(r'TEMPLATE_VERSION\s*=\s*"(v\d+)"', _asset(root, "publish_dashboard.py"))
-    return m.group(1) if m else None
+def _run_build(d):
+    return subprocess.run([sys.executable, "-B", BUILD, d], capture_output=True, text=True,
+                          timeout=120)
 
 
-def _marker_set(version):
-    """A `tpl_edit` for _publish_page: the template's layout marker rewritten to `version`."""
-    return lambda tpl: re.sub(r"layout template v\d+", "layout template " + version, tpl, count=1)
+def _build_result(d):
+    """The build's result on folder `d`. A script with no section has no build to run, so its
+    publish runs on the same sources instead. A claim about the build is then judged on what the
+    tree ships, and the old code's failure is a real one, never a missing file."""
+    with open(os.path.join(d, "publish_dashboard.py"), encoding="utf-8") as f:
+        built = BUILT_BEGIN in f.read()
+    if built:
+        return _run_build(d)
+    return _publish_folder(d)[0]
 
 
-def test_template_version():
-    """The marker exists to make a stale workspace copy legible. A marker nobody
-    bumps is the state this replaced, so the agreement is enforced here.
+def _build_copy(d):
+    """Run the build in a temp copy before it publishes, when the copy's script carries a section.
+    A copy with no section publishes from its own bytes, so a control on the old code runs as it
+    always did. A failed build is a failed check, so a stale page cannot pass a control."""
+    with open(os.path.join(d, "publish_dashboard.py"), encoding="utf-8") as f:
+        if BUILT_BEGIN not in f.read():
+            return
+    r = _run_build(d)
+    check("temp copy: the build runs and exits 0", r.returncode == 0,
+          (r.stderr or r.stdout)[-200:])
 
-    A mismatch stops the run. A publish script beside a template of another version exits
-    non-zero, writes no page and says the copies are out of date, in either direction: an old
-    script with a new template, or a new script with an old one. Matching versions publish, at
-    an empty and a full-size queue. The mismatch used to warn and publish, and a stale copy then
-    shipped CDN pages."""
-    for label, root in (("netsuite", NS), ("procore", PC)):
-        expect = _script_version(root)
-        found = _marker(os.path.join(root, "assets", "dashboard_template.html"))
-        check("%s: publish script declares TEMPLATE_VERSION" % label, expect is not None)
-        check("%s: template carries a version marker" % label, found is not None)
-        check("%s: script and template agree (%s)" % (label, expect),
-              expect is not None and expect == found, "script=%s template=%s" % (expect, found))
 
+def _folder(root, stem, log, names):
+    """A temp folder holding the plugin's files `names` and one log. The caller removes it."""
+    d = tempfile.mkdtemp(dir=_run_folder())
+    for n in names:
+        shutil.copy(os.path.join(root, "assets", n), d)
+    with open(os.path.join(d, stem), "w", encoding="utf-8") as f:
+        json.dump(log, f)
+    return d
+
+
+def _publish_folder(d, flags=()):
+    """Publish from folder `d` alone. Nothing is copied in, so the run reads only what `d` holds."""
+    out = os.path.join(d, "index.html")
+    if os.path.exists(out):
+        os.remove(out)
+    r = subprocess.run([sys.executable, "-B", os.path.join(d, "publish_dashboard.py")]
+                       + list(flags) + [out], capture_output=True, text=True, timeout=60, cwd=d)
+    html = open(out, encoding="utf-8").read() if os.path.exists(out) else ""
+    return r, html
+
+
+def test_lone_script_publishes():
+    """The shipped script is the whole run. Copied alone into an empty folder beside its log, it
+    publishes the empty and the 62-item log, by default and with --cdn, exit 0. The default page
+    holds the dashboard code."""
     for name, root, stem, full, empty in _shipped_cases():
-        expect = _script_version(root)
-        n = int(expect[1:])
         for size, log in (("empty", empty), ("full", full)):
-            r, html = _publish_page(root, stem, log, flags=())
-            check("%s versions match (%s): publishes, exit 0" % (name, size),
-                  r.returncode == 0 and html != "", (r.stderr or r.stdout)[-200:])
-            for other in ("v%d" % (n - 1), "v%d" % (n + 1)):
-                edit = _marker_set(other)
-                tag = "%s %s, template %s vs script %s" % (name, size, other, expect)
-                shown = _marker_in(edit(_asset(root, "dashboard_template.html")))
-                check(tag + ": the edited template carries the other marker",
-                      shown == other and shown != expect, shown)
-                r, html = _publish_page(root, stem, log, flags=(), tpl_edit=edit)
-                check(tag + ": exits non-zero", r.returncode != 0, "exit %s" % r.returncode)
-                check(tag + ": writes no page", html == "", "%d chars written" % len(html))
-                check(tag + ": says the copies are out of date",
-                      "out of date" in (r.stdout + r.stderr).lower(), (r.stdout + r.stderr)[-200:])
+            d = _folder(root, stem, log, ("publish_dashboard.py",))
+            try:
+                listing = sorted(os.listdir(d))
+                check("%s lone script (%s): the folder holds only the script and its log"
+                      % (name, size), listing == sorted(["publish_dashboard.py", stem]), listing)
+                r, html = _publish_folder(d)
+                check("%s lone script (%s): publishes with no flag, exit 0" % (name, size),
+                      r.returncode == 0 and html != "", (r.stderr or r.stdout)[-200:])
+                check("%s lone script (%s): the page holds the dashboard code" % (name, size),
+                      "function recUrl" in html)
+                r, html = _publish_folder(d, ("--cdn",))
+                check("%s lone script (%s): publishes with --cdn, exit 0" % (name, size),
+                      r.returncode == 0 and html != "", (r.stderr or r.stdout)[-200:])
+            finally:
+                shutil.rmtree(d, ignore_errors=True)
+
+
+def test_lone_script_ignores_stale_siblings():
+    """Files an older version left beside the script are never read. A stale template, stylesheet
+    and script each carry a poison word. The page publishes with exit 0 and holds none of it."""
+    poison = "STALE-POISON-WORD"
+    for name, root, stem, full, empty in _shipped_cases():
+        for size, log in (("empty", empty), ("full", full)):
+            d = _folder(root, stem, log, ("publish_dashboard.py",))
+            try:
+                with open(os.path.join(d, "dashboard_template.html"), "w", encoding="utf-8") as f:
+                    f.write("<!doctype html>\n<p>%s</p>\n" % poison)
+                with open(os.path.join(d, "dashboard.css"), "w", encoding="utf-8") as f:
+                    f.write('.stale{content:"%s"}\n' % poison)
+                with open(os.path.join(d, "dashboard.js"), "w", encoding="utf-8") as f:
+                    f.write('var __stale = "%s";\n' % poison)
+                r, html = _publish_folder(d)
+                check("%s stale siblings (%s): the lone script publishes, exit 0" % (name, size),
+                      r.returncode == 0, (r.stderr or r.stdout)[-200:])
+                check("%s stale siblings (%s): the page is written" % (name, size), html != "")
+                check("%s stale siblings (%s): the page holds none of the poison" % (name, size),
+                      html != "" and poison not in html, poison in html)
+            finally:
+                shutil.rmtree(d, ignore_errors=True)
+
+
+def _repo_copy(parts=("scripts", "plugins", "docs")):
+    """A copy of the parts the checks read, with no git. A part is a folder or a root file. The
+    caller removes it."""
+    d = tempfile.mkdtemp(dir=_run_folder())
+    for part in parts:
+        src = os.path.join(REPO, part)
+        if os.path.isdir(src):
+            shutil.copytree(src, os.path.join(d, part), ignore=shutil.ignore_patterns("__pycache__"))
+        else:
+            shutil.copy2(src, os.path.join(d, part))
+    return d
+
+
+def _check_run(d):
+    r = subprocess.run([sys.executable, "-B", os.path.join(d, "scripts", "shared_blocks.py"),
+                        "--check"], capture_output=True, text=True, timeout=120, cwd=d)
+    return r.stdout + r.stderr
+
+
+def test_generated_section_is_current():
+    """A section that no longer matches its sources fails --check, and the output names it.
+    Controls: an unedited copy names no section, and so does an edited copy after --sync, which runs
+    the build. Both shipped sections are edited in one copy, so one check run names both. The copy
+    has no git, so its pins fail for their own reason. Only the named section is read here, never
+    the exit code."""
+    d = _repo_copy()
+    try:
+        out = _check_run(d)
+        check("section: an unedited copy names no generated section", "BUILT:page" not in out,
+              out[-200:])
+        for name, root, *_ in _shipped_cases():
+            css = os.path.join(d, os.path.relpath(root, REPO), "assets", "dashboard.css")
+            with open(css, encoding="utf-8") as f:
+                text = f.read()
+            with open(css, "w", encoding="utf-8") as f:
+                f.write(text.replace("{", "{ ", 1))
+        out = _check_run(d)
+        for name, root, *_ in _shipped_cases():
+            script = os.path.join(os.path.relpath(root, REPO), "assets", "publish_dashboard.py")
+            check("%s section: a one-byte css edit fails --check and names its section" % name,
+                  "BUILT:page" in out and script.replace(os.sep, "/") in out.replace(os.sep, "/"),
+                  out[-300:])
+        subprocess.run([sys.executable, "-B", os.path.join(d, "scripts", "shared_blocks.py"),
+                        "--sync"], capture_output=True, text=True, timeout=120, cwd=d)
+        out = _check_run(d)
+        check("section: after --sync the copy names no generated section", "BUILT:page" not in out,
+              out[-300:])
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+# What validate.py reads. The copy it runs on has no git, so its pin and version checks fail there.
+VALIDATE_PARTS = (".claude-plugin", ".github", "CLAUDE.md", "README.md", "decisions", "docs",
+                  "findings", "gaps", "plugins", "scripts")
+BUILD_INPUTS = ("dashboard_template.html", "dashboard.css", "dashboard.js")
+
+
+def _validate_notes(d):
+    """validate.py run on the copy d. Returns its output, and the notes it printed without their
+    `note: ` prefix. Only the notes are read: the exit code is not, because the copy fails its pins."""
+    r = subprocess.run([sys.executable, "-B", os.path.join(d, "scripts", "validate.py")],
+                       capture_output=True, text=True, encoding="utf-8", timeout=300, cwd=d,
+                       env=dict(os.environ, PYTHONUTF8="1"))
+    out = r.stdout + r.stderr
+    return out, [l[len("note: "):] for l in out.splitlines() if l.startswith("note: ")]
+
+
+def test_validate_asset_note_skips_build_inputs():
+    """validate.py notes an asset that SKILL.md never names. The one-file publish's build inputs
+    reach the page through the build, not through SKILL.md, so the note must not name them. Control:
+    a stray foo.txt beside them is still noted. That proves the notes printed, so a missing note
+    cannot pass by accident. Runs on a copy of the repo, for both shipped skills."""
+    skills = (("netsuite", NS), ("procore", PC))
+    d = _repo_copy(VALIDATE_PARTS)
+    try:
+        for name, root in skills:
+            assets = os.path.join(d, os.path.relpath(root, REPO), "assets")
+            held = [f for f in BUILD_INPUTS if os.path.isfile(os.path.join(assets, f))]
+            check("%s validate: the copy's assets hold the three build inputs (scope)" % name,
+                  len(held) == len(BUILD_INPUTS), held)
+            with open(os.path.join(assets, "foo.txt"), "w", encoding="utf-8") as f:
+                f.write("stray\n")
+        out, notes = _validate_notes(d)
+        check("validate asset note: the run prints its notes, with no traceback (scope)",
+              bool(notes) and "Traceback" not in out, out[-300:])
+        for name, root in skills:
+            skill = os.path.basename(root)
+            check("%s validate: a stray foo.txt in assets is noted (control)" % name,
+                  any("/%s] asset foo.txt is never referenced" % skill in n for n in notes),
+                  [n for n in notes if "foo.txt" in n])
+        for name, root in skills:
+            skill = os.path.basename(root)
+            for f in BUILD_INPUTS:
+                named = [n for n in notes if "/%s] asset %s is never referenced" % (skill, f) in n]
+                check("%s validate: %s is not noted as unreferenced" % (name, f), not named, named)
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def test_each_shipped_script_has_one_section():
+    """Each shipped publish script carries exactly one built section. With none, the build checks
+    above would have no subject and pass by skipping."""
+    for name, root, *_ in _shipped_cases():
+        text = _asset(root, "publish_dashboard.py")
+        check("%s script: exactly one %s" % (name, BUILT_BEGIN), text.count(BUILT_BEGIN) == 1,
+              text.count(BUILT_BEGIN))
+        check("%s script: exactly one %s" % (name, BUILT_END), text.count(BUILT_END) == 1,
+              text.count(BUILT_END))
+
+
+def test_build_keeps_strings_and_refuses_unsafe_sources():
+    """The build keeps every string a comment scanner must leave alone, byte for byte. It refuses,
+    by name, a `'''` and a trailing backslash in its sources, which it cannot embed safely. Run at
+    the empty queue: the page's text does not depend on the log."""
+    triple = 'var __q = "' + "'" * 3 + '";\n'
+    for name, root, stem, full, empty in _shipped_cases():
+        d = _folder(root, stem, empty, ASSET_FILES)
+        try:
+            tpl = _asset(root, "dashboard_template.html")
+            check("%s build: the template has a </body> to hold the apostrophe case" % name,
+                  "</body>" in tpl)
+            with open(os.path.join(d, "dashboard_template.html"), "w", encoding="utf-8") as f:
+                f.write(tpl.replace("</body>", "<p>Don't</p>\n</body>", 1))
+            with open(os.path.join(d, "dashboard.js"), "w", encoding="utf-8") as f:
+                f.write(_asset(root, "dashboard.js") + TRICKY_JS)
+            with open(os.path.join(d, "dashboard.css"), "w", encoding="utf-8") as f:
+                f.write(_asset(root, "dashboard.css") + TRICKY_CSS)
+            r = _build_result(d)
+            check("%s build: sources that hold the tricky text build, exit 0" % name,
+                  r.returncode == 0, (r.stderr or r.stdout)[-200:])
+            r, html = _publish_folder(d)
+            check("%s build: the page publishes" % name, r.returncode == 0 and html != "",
+                  (r.stderr or r.stdout)[-200:])
+            for want in KEEP:
+                check("%s build: %r survives byte for byte" % (name, want), want in html)
+            for gone in GONE:
+                check("%s build: %r is stripped" % (name, gone), gone not in html)
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+
+        for label, file, body, cause in (
+                ("triple quote", "dashboard.js", _asset(root, "dashboard.js") + triple, "'''"),
+                ("trailing backslash", "dashboard.css",
+                 _asset(root, "dashboard.css").rstrip("\n") + "\\", "trailing backslash"),
+                ("unclosed script", "dashboard_template.html",
+                 _with_unclosed(_asset(root, "dashboard_template.html"), "script"),
+                 "a <script> never closes"),
+                ("unclosed style", "dashboard_template.html",
+                 _with_unclosed(_asset(root, "dashboard_template.html"), "style"),
+                 "a <style> never closes")):
+            d = _folder(root, stem, empty, ASSET_FILES)
+            try:
+                with open(os.path.join(d, file), "w", encoding="utf-8") as f:
+                    f.write(body)
+                script = os.path.join(d, "publish_dashboard.py")
+                with open(script, encoding="utf-8") as f:
+                    before = f.read()
+                r = _build_result(d)
+                out = r.stdout + r.stderr
+                check("%s build refuses a %s by name: exit non-zero, output names %s and the cause"
+                      % (name, label, file), r.returncode != 0 and file in out and cause in out,
+                      out[-300:])
+                check("%s build: the %s refusal is a named cause, not a traceback" % (name, label),
+                      "Traceback" not in out, out[-300:])
+                with open(script, encoding="utf-8") as f:
+                    check("%s build: the %s refusal leaves publish_dashboard.py byte for byte"
+                          % (name, label), f.read() == before)
+            finally:
+                shutil.rmtree(d, ignore_errors=True)
+
+
+# The opener an unclosed-tag case puts just before </body>. Nothing closes it.
+UNCLOSED_OPENER = {"script": "<script>\nvar __unclosed = 1;\n",
+                   "style": "<style>\n.__unclosed{color:red}\n"}
+
+
+def _with_unclosed(tpl, tag):
+    """The shipped template with an unclosed <tag> opener just before </body>."""
+    return tpl.replace("</body>", UNCLOSED_OPENER[tag] + "</body>", 1)
+
+
+def _raised(bp, fn, *args):
+    """(kind, text) for fn(*args): ("refusal", the Refusal's text), ("none", "") when it returns, or
+    (the exception's class name, its text). Any other exception is a value, so a builder bug reads
+    as a FAIL line, never as a traceback."""
+    try:
+        fn(*args)
+    except bp.Refusal as e:
+        return "refusal", str(e)
+    except Exception as e:
+        return type(e).__name__, str(e)
+    return "none", ""
+
+
+def test_unclosed_script_or_style_refuses():
+    """The page builder refuses a template whose <script> or <style> never closes, since the strip
+    would then swallow the rest of the shell. strip_html raises Refusal, and build_pages raises it
+    again, naming dashboard_template.html and the cause. Scope first: the shipped template builds
+    with no refusal, and each injected opener sits once with no closing tag after it, so a refusal
+    comes from that tag and no other. Both shipped shells are subjects. Their verdict does not depend
+    on the queue, so the case runs at the empty queue only."""
+    bp = _build_module()
+    for name, root, stem, full, empty in _shipped_cases():
+        d = _folder(root, stem, empty, ASSET_FILES)
+        try:
+            keep = bp._sentinels(d)
+            kind, text = _raised(bp, bp.build_pages, d)
+            check("%s unclosed tag: the shipped template builds with no refusal (scope)" % name,
+                  kind == "none", "%s: %s" % (kind, text[-200:]))
+            for tag in ("script", "style"):
+                opener = UNCLOSED_OPENER[tag]
+                body = _with_unclosed(_asset(root, "dashboard_template.html"), tag)
+                _, sep, after = body.partition(opener)
+                check("%s unclosed %s: the opener sits once in the template (scope)" % (name, tag),
+                      sep != "" and body.count(opener) == 1)
+                check("%s unclosed %s: no </%s> follows the opener (scope)" % (name, tag, tag),
+                      "</%s" % tag not in after.lower())
+                kind, text = _raised(bp, bp.strip_html, body, keep)
+                check("%s unclosed %s: strip_html raises Refusal" % (name, tag),
+                      kind == "refusal", "%s: %s" % (kind, text[-200:]))
+                with open(os.path.join(d, "dashboard_template.html"), "w", encoding="utf-8") as f:
+                    f.write(body)
+                kind, text = _raised(bp, bp.build_pages, d)
+                check("%s unclosed %s: build_pages raises Refusal" % (name, tag),
+                      kind == "refusal", "%s: %s" % (kind, text[-200:]))
+                check("%s unclosed %s: the build_pages refusal names dashboard_template.html"
+                      % (name, tag), "dashboard_template.html" in text, text[-200:])
+                check("%s unclosed %s: the build_pages refusal names the cause, a <%s> never closes"
+                      % (name, tag, tag), "a <%s> never closes" % tag in text, text[-200:])
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+
+
+def test_shipped_script_fits_one_read():
+    """The shipped publish script stays under 2,000 lines, and each line under 2,000 characters, so
+    one default file read holds all of it. The section scope is checked first. The old script is
+    already short, so its line limits hold there; the claim's red comes from the post-build mutants."""
+    for name, root, *_ in _shipped_cases():
+        text = _asset(root, "publish_dashboard.py")
+        check("%s script: carries its built section" % name, _section(text) is not None)
+        lines = text.split("\n")
+        check("%s script: under 2,000 lines" % name, len(lines) < 2000, "%d lines" % len(lines))
+        check("%s script: no line over 2,000 characters" % name,
+              max(len(l) for l in lines) < 2000, "longest %d" % max(len(l) for l in lines))
+
+
+def _step0_parts(path):
+    """(Step 0 text, its fenced commands, the prose around them) of a SKILL.md."""
+    txt = open(path, encoding="utf-8").read()
+    step0 = txt.split("## Step 0")[1].split("## Step 1")[0] if "## Step 0" in txt else ""
+    code = "\n".join(re.findall(r"```[a-z]*\n(.*?)```", step0, re.S))
+    prose = re.sub(r"```[a-z]*\n.*?```", "", step0, flags=re.S)
+    return step0, code, prose
+
+
+def test_step0_copies_one_file():
+    """Step 0 copies and compares one file, publish_dashboard.py, because the script is the whole run.
+    The three files an older version left behind are named as such. No Step 0 command reads, copies
+    or deletes them: nothing reads them, and nothing deletes them (D52, D72)."""
+    for name, root in (("netsuite", NS), ("procore", PC)):
+        step0, code, prose = _step0_parts(os.path.join(root, "SKILL.md"))
+        check("%s Step 0: the section is there" % name, bool(step0))
+        lines = code.splitlines()
+        cps = [l for l in lines if re.match(r"\s*cp\s", l)]
+        cmps = [l for l in lines if re.match(r"\s*cmp\s", l)]
+        check("%s Step 0: one cp, and it copies publish_dashboard.py" % name,
+              len(cps) == 1 and "publish_dashboard.py" in cps[0], "%d cp line(s)" % len(cps))
+        check("%s Step 0: one cmp, and it compares publish_dashboard.py" % name,
+              len(cmps) == 1 and "publish_dashboard.py" in cmps[0], "%d cmp line(s)" % len(cmps))
+        named = [f for f in OLD_CODE_FILES if f in code]
+        check("%s Step 0: no command reads, copies or deletes an old file" % name,
+              not named, named)
+        check("%s Step 0: no read-back of the layout marker" % name,
+              "layout template" not in code, "layout template in a command")
+        missing = [f for f in OLD_CODE_FILES if f not in prose]
+        check("%s Step 0: names each old file in its prose" % name, not missing, missing)
+        check("%s Step 0: says an older version left the old files" % name,
+              re.search(r"\bolder\b", prose) is not None)
+        check("%s Step 0: says nothing reads them and nothing deletes them" % name,
+              re.search(r"nothing\s+reads", prose) is not None
+              and re.search(r"nothing\s+deletes", prose) is not None)
+
+
+def test_generated_section_holds_no_shared_marker():
+    """No `SHARED:` text sits inside the generated section, and the page the script publishes
+    carries none. The section check runs only once the section is present, so it has a subject."""
+    for name, root, stem, full, empty in _shipped_cases():
+        sec = _section(_asset(root, "publish_dashboard.py"))
+        check("%s section: present, so the marker check has a subject" % name, sec is not None)
+        if sec is not None:
+            check("%s section: no SHARED: marker inside it" % name, "SHARED:" not in sec,
+                  sec[sec.find("SHARED:") - 40:sec.find("SHARED:") + 40])
+        r, html = _publish_page(root, stem, empty, flags=())
+        check("%s section: the published page carries no SHARED: marker" % name,
+              r.returncode == 0 and "SHARED:" not in html, (r.stderr or r.stdout)[-200:])
 
 
 def test_step0_write_states():
@@ -1129,8 +1550,9 @@ def test_custom_tool_subtype():
               r2.returncode == 0 and all(items[k]["toolId"] == "88" for k in items),
               {k: items[k]["toolId"] for k in items})
 
-        # The template must read the item's tool id, not only the config-level floor.
-        js = open(os.path.join(d, "dashboard.js"), encoding="utf-8").read()
+        # The published page must read the item's tool id, not only the config-level floor. The
+        # code is read from the page itself, the bytes a reader gets.
+        js = open(out_html, encoding="utf-8").read()
         rec = js[js.index("function recUrl"):]
         rec = rec[:rec.index("\n}")]
         check("subtype: recUrl prefers the item's own tool id", "it.toolId" in rec)
@@ -1194,10 +1616,25 @@ def test_tied_verdict():
 # Owner ruling 2026-10-07: a sixth Procore verdict, ranked below `tied` and above `skipped`.
 # Accepted cost blank AND Cost Impact blank, Vendor Proposed ties verbatim to the proposal
 # total. Template, VERDICTS and SKILL.md change together (D63, gate verdicts against publish).
-def _render_page(index_html, view_sort=None):
+def _clock_js(now):
+    """A harness prelude that pins the page's clock: `new Date()` and Date.now() return the instant
+    `now` (year, month, day, hour), read as UTC, and the zone is UTC. A day count then never reads
+    the real date or the machine's offset (P5)."""
+    y, mo, d, h = now
+    return ("process.env.TZ = 'UTC';\n"
+            "var __RealDate = Date, __FIXED = __RealDate.UTC(%d, %d, %d, %d);\n"
+            "Date = function () { if (!arguments.length) return new __RealDate(__FIXED);\n"
+            "  return new (Function.prototype.bind.apply(__RealDate, [null].concat([].slice.call(arguments))))(); };\n"
+            "Date.now = function () { return __FIXED; };\n"
+            "Date.UTC = __RealDate.UTC; Date.parse = __RealDate.parse; Date.prototype = __RealDate.prototype;\n"
+            % (y, mo - 1, d, h))
+
+
+def _render_page(index_html, view_sort=None, now=None):
     """Run the published page's own render() in node against a stub DOM. Returns
     ({element id: innerHTML}, [wrapper ids in markup order]). `view_sort` stores that sort in
-    the page's saved view (NetSuite's `ns_view_v2`), so a test can pick the verdict sort."""
+    the page's saved view (NetSuite's `ns_view_v2`), so a test can pick the verdict sort. `now`,
+    a (year, month, day, hour) tuple, pins the page's clock (see _clock_js)."""
     text = open(index_html, encoding="utf-8").read()
     # The page's scripts are the guard, the data block and the code. The code reads REVIEW from
     # the data block, so the two run together, in that order. The guard is not needed to render.
@@ -1233,6 +1670,8 @@ var getComputedStyle = function(){ return {getPropertyValue(){ return "1"; }}; }
 """ + ls_line + script + """
 console.log(JSON.stringify(out));
 """
+    if now is not None:
+        harness = _clock_js(now) + harness
     rc, o, err = run_node(harness)
     if rc != 0:
         sys.exit("ABORT: page render failed: %s" % (err or o))
@@ -1418,16 +1857,19 @@ def _ns_rows(rows_html):
 
 
 def _render_ns_items(items, view_sort="verdict"):
-    """Inject `items` into the NetSuite shell's data block (the same shape publish writes), inline
-    the stylesheet and script the way publish does, then run the page's own code through
+    """Publish the NetSuite page with no items, so the shipped script inlines the code, then put
+    `items` in its data block (the same shape publish writes) and run the page's own code through
     _render_page under the saved sort."""
-    tpl = _asset(NS, "dashboard_template.html")
-    a = tpl.index("/*__REVIEW_DATA__*/") + len("/*__REVIEW_DATA__*/")
-    b = tpl.index("/*__END__*/")
+    rc, out, err, text = _nsrp_publish({})
+    if rc != 0:
+        check("netsuite render: the shipped script publishes an empty log", False,
+              (err or out)[-200:])
+        return {}, []
+    a = text.index("/*__REVIEW_DATA__*/") + len("/*__REVIEW_DATA__*/")
+    b = text.index("/*__END__*/")
     payload = {"lastRun": "2026-10-12 09:00", "lastRunISO": "",
                "config": {"account": "1"}, "items": items}
-    text = _load_publish(NS, "ns_render").fill_assets(
-        tpl[:a] + json.dumps(payload) + tpl[b:], True)
+    text = text[:a] + json.dumps(payload) + text[b:]
     d = tempfile.mkdtemp()
     try:
         page = os.path.join(d, "index.html")
@@ -1836,6 +2278,7 @@ def _nsrp_publish(items, tpl_edit=None):
             tp = os.path.join(d, "dashboard_template.html")
             edited = tpl_edit(open(tp, encoding="utf-8").read())
             open(tp, "w", encoding="utf-8").write(edited)
+            _build_copy(d)
         json.dump({"lastCompletedRun": "2026-08-20", "lastRunTime": "2026-08-20 09:00",
                    "config": {"account": "1"}, "items": items},
                   open(os.path.join(d, "_netsuite_review_log.json"), "w"))
@@ -1908,8 +2351,11 @@ def test_field_run():
         check("field run: injected items intact", len(items) == 7, len(items))
 
         # 2. skipped is compact; the rest are not
+        # The history keys (`hist`, `cause`, item 30) are the only other compact keys a skipped row
+        # may carry; item 30 checks that they are there.
+        compact = set(items["#SKP"]) - {"hist", "cause"}
         check("field run: skipped item carries only the compact keys",
-              set(items["#SKP"]) == SKIPPED_KEYS, sorted(set(items["#SKP"]) ^ SKIPPED_KEYS))
+              compact == SKIPPED_KEYS, sorted(compact ^ SKIPPED_KEYS))
         for doc in ("#CLR", "#FLG", "#TIE", "#UNG"):
             it = items[doc]
             check("field run: %s keeps facts, detail, po, poWarn" % doc,
@@ -1937,28 +2383,6 @@ def test_field_run():
         check("field run: thin head/facts warning does not name a skipped item",
               not any("#SKP" in l for l in thin), thin)
 
-        # 1b. version check still reads the source template (marker is stripped from output):
-        # a stale source refuses and names the version it read, never "unversioned"
-        t = open(tpl, encoding="utf-8").read()
-        open(tpl, "w", encoding="utf-8").write(
-            re.sub(r"layout template v\d+", "layout template v0", t, count=1))
-        if os.path.exists(out):
-            os.remove(out)
-        r2 = subprocess.run([sys.executable, "-B", os.path.join(d, "publish_dashboard.py"), out],
-                            capture_output=True, text=True, timeout=60)
-        msg2 = r2.stderr + r2.stdout
-        check("field run: stale source template exits non-zero",
-              r2.returncode != 0, "exit %s" % r2.returncode)
-        check("field run: stale source template writes no page", not os.path.exists(out))
-        check("field run: stale refusal says the copies are out of date",
-              "out of date" in msg2, msg2[-200:])
-        check("field run: stale refusal reads v0 from the source, not unversioned",
-              "template is v0" in msg2, msg2[-200:])
-        open(tpl, "w", encoding="utf-8").write(t)
-        r3 = subprocess.run([sys.executable, "-B", os.path.join(d, "publish_dashboard.py"), out],
-                            capture_output=True, text=True, timeout=60)
-        check("field run: current source template does not warn",
-              "dashboard template is" not in r3.stderr + r3.stdout, r3.stderr[-200:])
     finally:
         shutil.rmtree(d, ignore_errors=True)
 
@@ -1984,17 +2408,6 @@ def test_netsuite_published_page_is_stripped():
     check("netsuite strip: __complete marker intact", 'id="__complete"' in html)
     check("netsuite strip: integrity guard code intact",
           'getElementById("__complete")' in html)
-    # The version check must read the SOURCE template (its marker is an HTML comment).
-    rc, out, err, html = _nsrp_publish(
-        {"7": _nsrp_bill()},
-        lambda t: re.sub(r"layout template v\d+", "layout template v0", t, count=1))
-    check("netsuite strip: stale template exits non-zero", rc != 0, "exit %s" % rc)
-    check("netsuite strip: stale refusal writes no page", html == "")
-    check("netsuite strip: stale refusal says the copies are out of date",
-          "out of date" in (out + err), (out + err)[-200:])
-    check("netsuite strip: stale refusal reads v0 before stripping, not unversioned",
-          "template is v0" in (out + err), (out + err)[-200:])
-
 
 def test_netsuite_blank_id_no_link():
     """A blank id must not build `...transaction.nl?id=` (a link to nothing) and the
@@ -2048,27 +2461,27 @@ def test_netsuite_blank_id_no_link():
 
 
 def test_stripped_js_parses():
-    """Publishing strips comments and `//` lines from the page. A `//` line inside a
-    multi-line string, or `<!--` inside a JS string, would break the script silently.
-    Parse every inline <script> of the published page with `node --check`.
+    """Publishing strips comments from the inlined script. Parse every inline <script> of the
+    published page with `node --check`. The mutated copy adds an unclosed JS string, which the
+    build copies whole, so its page must fail to parse.
     (NetSuite strips only once PR #42 lands; until then its half passes trivially.)"""
-    def poison(t):
-        # Mutation of the script that gets inlined: a `<!--` in one JS string near the top and a
-        # `-->` in another near the end. The strip regex eats everything between them, so the
-        # inlined script no longer parses.
-        return "var __m1='<!--';\n" + t + 'var __m2="-->";\n'
+    def unclosed(t):
+        # Mutation of the script that gets inlined: a JS string that never closes on its line. The
+        # build copies a string to its line end, so the inlined script no longer parses.
+        return t + "var __m1 = 'never closes;\n"
 
     for name, root, log, stem, target, mutate in (
             ("procore", PC, _big_procore_log(), "_procore_review_log.json", None, None),
             ("procore (mutated copy, must be red)", PC, _big_procore_log(),
-             "_procore_review_log.json", "dashboard.js", poison),
+             "_procore_review_log.json", "dashboard.js", unclosed),
             ("netsuite", NS, _big_netsuite_log(), "_netsuite_review_log.json", None, None)):
-        d = tempfile.mkdtemp()
+        d = tempfile.mkdtemp(dir=_run_folder())
         try:
             _copy_assets(root, d)
             if mutate:
                 tp = os.path.join(d, target)
                 open(tp, "w", encoding="utf-8").write(mutate(open(tp, encoding="utf-8").read()))
+                _build_copy(d)
             json.dump(log, open(os.path.join(d, stem), "w"))
             out = os.path.join(d, "index.html")
             r = subprocess.run([sys.executable, "-B", os.path.join(d, "publish_dashboard.py"),
@@ -2086,8 +2499,10 @@ def test_stripped_js_parses():
                 if c.returncode != 0:
                     bad.append(c.stderr.strip()[:200])
             if mutate:
-                check("%s (--inline page): the guard goes red on a strip-breaking template" % name,
-                      bool(bad), "mutated page still parsed")
+                check("%s: the mutant reached the --inline page" % name,
+                      "var __m1 = 'never closes;" in html, "mutant line missing from the page")
+                check("%s (--inline page): the guard goes red on an inline script that does not parse"
+                      % name, bool(bad), "mutated page still parsed")
                 continue
             check("%s: every inline script of the --inline page parses" % name,
                   bool(scripts) and not bad, bad[:1] or "no inline script found")
@@ -2524,8 +2939,10 @@ def test_netsuite_stale_doc_and_caller():
 # (a CDN tag's load or error event calls __dashSettle), ["advance", ms], or ["snap", label].
 # A snap records the banners in the document, whether the page body .wrap is hidden, and every
 # delay armed so far, so an assert can show the timer it depends on was armed.
+# With LOADER_ON (a page that holds #dash-loader), the loader's own body is held back and runs on
+# ["loader"]: until it runs, no script[data-dash] is in the document. Otherwise the element is absent.
 GUARD_HARNESS = """
-var STEPS = %(steps)s, COMPLETE = %(complete)s, STATE = %(state)s, TAGS = %(tags)s;
+var STEPS = %(steps)s, COMPLETE = %(complete)s, STATE = %(state)s, TAGS = %(tags)s, LOADER_ON = %(loader)s;
 var now = 0, seq = 0, timers = [], armed = [], dcl = [], shown = [], snaps = [];
 var WRAP = {style: {}, hidden: false};
 var window = {};
@@ -2552,17 +2969,49 @@ function advance(ms){
 function wrapHidden(){
   return WRAP.style.display === "none" || WRAP.style.visibility === "hidden" || WRAP.hidden === true;
 }
+var created = [];
+function Elem(tag){ this.tag = tag; this.style = {}; this.attrs = {}; this.listeners = {}; }
+Elem.prototype.setAttribute = function(k, v){ this.attrs[k] = String(v); };
+Elem.prototype.getAttribute = function(k){ return this.attrs.hasOwnProperty(k) ? this.attrs[k] : null; };
+Elem.prototype.addEventListener = function(t, f){ (this.listeners[t] = this.listeners[t] || []).push(f); };
+function prop(el, k){ return el[k] !== undefined ? el[k] : el.attrs[k]; }
+function ser(el){ return {tag: el.tag, src: prop(el, "src"), integrity: prop(el, "integrity"),
+  crossOrigin: el.crossOrigin !== undefined ? el.crossOrigin : el.attrs.crossorigin,
+  dash: el.attrs["data-dash"]}; }
+function put(isBody, el){
+  if (!el || !el.tag) return el;
+  if (el.tag === "script") created.push(el);
+  else if (isBody) shown.unshift(el);
+  return el;
+}
+function Parent(tag, isBody){
+  return {tag: tag, firstChild: null,
+    appendChild: function(el){ return put(isBody, el); },
+    append: function(el){ put(isBody, el); },
+    insertBefore: function(el){ return put(isBody, el); },
+    removeChild: function(el){ var i = shown.indexOf(el); if (i >= 0) shown.splice(i, 1); return el; }};
+}
 var document = {
   readyState: STATE,
-  getElementById: function(id){ return id === "__complete" && COMPLETE ? {} : null; },
-  querySelector: function(sel){ return /wrap/.test(sel) ? WRAP : null; },
+  getElementById: function(id){
+    if (id === "__complete") return COMPLETE ? {} : null;
+    return id === "dash-loader" && LOADER_ON ? {} : null; },
+  querySelector: function(sel){
+    if (sel === "head") return document.head;
+    if (sel === "body") return document.body;
+    if (sel === "script[data-dash]") return created.filter(function(el){
+      return el.tag === "script" && el.attrs["data-dash"] !== undefined; })[0] || null;
+    return /wrap/.test(sel) ? WRAP : null; },
   querySelectorAll: function(sel){
-    return sel === "[data-dash]" ? TAGS : (/wrap/.test(sel) ? [WRAP] : []); },
+    return sel === "[data-dash]" ? TAGS.concat(created.filter(function(el){
+      return el.attrs["data-dash"] !== undefined; })) : (/wrap/.test(sel) ? [WRAP] : []); },
   getElementsByClassName: function(name){ return name === "wrap" ? [WRAP] : []; },
-  createElement: function(){ return {style: {}}; },
-  body: {firstChild: null,
-         insertBefore: function(el){ shown.unshift(el); },
-         removeChild: function(el){ var i = shown.indexOf(el); if (i >= 0) shown.splice(i, 1); }},
+  getElementsByTagName: function(t){
+    return t === "head" ? [document.head] : (t === "body" ? [document.body] : []); },
+  createElement: function(tag){ return new Elem(String(tag).toLowerCase()); },
+  head: Parent("head", false),
+  documentElement: Parent("html", false),
+  body: Parent("body", true),
   addEventListener: function(t, f){ if (t === "DOMContentLoaded") dcl.push(f); }};
 """
 
@@ -2572,8 +3021,14 @@ STEPS.forEach(function(s){
   else if (s[0] === "dcl") dcl.forEach(function(f){ f(); });
   else if (s[0] === "advance") advance(s[1]);
   else if (s[0] === "settle") window.__dashSettle(s[1]);
+  else if (s[0] === "loader") LOADER_RUN();
+  else if (s[0] === "fire") created.forEach(function(el){
+    var ev = {type: s[1], target: el};
+    if (typeof el["on" + s[1]] === "function") el["on" + s[1]](ev);
+    (el.listeners[s[1]] || []).forEach(function(f){ f(ev); });
+  });
   else if (s[0] === "snap") snaps.push({label: s[1], now: now, armed: armed.slice(),
-    wrapHidden: wrapHidden(),
+    wrapHidden: wrapHidden(), created: created.map(ser),
     banners: shown.map(function(el){
       return {text: el.textContent, style: el.style, className: el.className || ""}; })});
 });
@@ -2582,16 +3037,97 @@ console.log(JSON.stringify(snaps).replace(/[\u0080-￿]/g, function(c){
 """
 
 
+class _Page(HTMLParser):
+    """What the checks read from a page: every start tag with its attributes, and the body of each
+    inline script (one with no src), in document order, with that script's id in `ids`. Script
+    bodies are CDATA to the parser."""
+    def __init__(self):
+        HTMLParser.__init__(self)
+        self.tags, self.bodies, self.ids, self._body, self._id = [], [], [], None, None
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        self.tags.append((tag, a))
+        if tag == "script":
+            self._body = None if "src" in a else ""
+            self._id = a.get("id")
+
+    def handle_data(self, data):
+        if self._body is not None:
+            self._body += data
+
+    def handle_endtag(self, tag):
+        if tag == "script" and self._body is not None:
+            self.bodies.append(self._body)
+            self.ids.append(self._id)
+            self._body = None
+
+
+def _parse(html):
+    p = _Page()
+    p.feed(html)
+    p.close()
+    return p
+
+
+def _dash_elements(html):
+    """Every start tag that carries data-dash, as (tag, attrs): the tags the guard counts."""
+    return [(t, a) for t, a in _parse(html).tags if "data-dash" in a]
+
+
+def _scripts_with_src(html):
+    """The attributes of every <script> that names a src. A written dashboard.js tag is one."""
+    return [a for t, a in _parse(html).tags if t == "script" and "src" in a]
+
+
+def _harness_run(js, steps, state, complete, tags, loader=False, loader_js=""):
+    """Run `js` on the guard harness through `steps`. Returns (rc, stdout, stderr). `tags` is the
+    number of data-dash elements the document holds before any script runs. With `loader`, the
+    page holds #dash-loader and `loader_js` is that script's body, which runs on a ["loader"] step."""
+    head = GUARD_HARNESS % {"steps": json.dumps(steps), "complete": "true" if complete else "false",
+                            "state": json.dumps(state), "tags": json.dumps([{}] * tags),
+                            "loader": "true" if loader else "false"}
+    if loader:
+        head += "\nfunction LOADER_RUN(){\n" + loader_js + "\n}\n"
+    return run_node(head + js + GUARD_RUN)
+
+
 def _guard_run(tpl_text, steps, state="loading", complete=True, tags=0):
     """Run the guard in tpl_text through `steps` and return the snaps. `tags` is the number of
-    data-dash elements the document holds (a CDN page has 2, an inline page 0)."""
+    data-dash elements the document holds (a CDN page has 2, an inline page 0). The guard is the
+    page's first inline script; an inline page's dashboard code follows it and is not run here."""
     script = re.search(r"<script>(.*?)</script>", tpl_text, re.S).group(1)
-    head = GUARD_HARNESS % {"steps": json.dumps(steps), "complete": "true" if complete else "false",
-                            "state": json.dumps(state), "tags": json.dumps([{}] * tags)}
-    rc, out, err = run_node(head + script + GUARD_RUN)
+    rc, out, err = _harness_run(script, steps, state, complete, tags)
     if rc != 0:
         sys.exit("ABORT: guard harness failed: %s" % (err or out))
     return json.loads(out.splitlines()[-1])
+
+
+def _page_run(html, steps, state="complete", complete=True, defer_loader=False):
+    """Run every inline script of a page, in document order, through `steps`. The page's own
+    data-dash elements are the tags the guard counts before any script runs. Returns (rc, snaps,
+    stderr); snaps is [] when a script failed. Use it only on a page with no dashboard code
+    inlined (a --cdn page, or a shell), since that code would run against the stub document.
+    With defer_loader, the #dash-loader body is not run at page load: it runs on a ["loader"] step,
+    so a step can settle a link before the loader makes its script."""
+    page = _parse(html)
+    bodies = [b for i, b in zip(page.ids, page.bodies) if not (defer_loader and i == "dash-loader")]
+    loader_js = "".join(b for i, b in zip(page.ids, page.bodies) if defer_loader and i == "dash-loader")
+    if defer_loader and not loader_js:
+        return 1, [], "the page holds no #dash-loader script to defer"
+    rc, out, err = _harness_run("\n;\n".join(bodies), steps, state, complete,
+                                len(_dash_elements(html)), defer_loader, loader_js)
+    if rc != 0 or not out:
+        return rc or 1, [], err or out
+    return 0, json.loads(out.splitlines()[-1]), ""
+
+
+def _cdn_run(text, steps, state="loading"):
+    """The shell or a --cdn page through `steps` with _page_run; a failed harness aborts the run."""
+    rc, snaps, err = _page_run(text, steps, state)
+    if rc != 0:
+        sys.exit("ABORT: guard harness failed: %s" % err)
+    return snaps
 
 
 def _snap(snaps, label):
@@ -2630,12 +3166,22 @@ def test_guard_fires_in_widget_host():
               old != tpl and _guard_outcome(old, False, "complete")["now"] == 0)
 
 
-def _publish_page(root, stem, log, flags=("--inline",), tpl_edit=None):
+def _make_writable(d):
+    """Lift a read-only file in a run folder, so the folder can be removed (Windows keeps one)."""
+    for dp, _dn, fns in os.walk(d):
+        for fn in fns:
+            os.chmod(os.path.join(dp, fn), stat.S_IREAD | stat.S_IWRITE)
+
+
+def _publish_page(root, stem, log, flags=("--inline",), tpl_edit=None, prep=None, peek=None):
     """Publish a log with the shell's assets beside it, with `flags` on the command line. The
     default, --inline, gives the page the banner and guard claims are about: both assets inline.
     flags=() publishes the shell as shipped. `tpl_edit`, when given, rewrites the copy's template
     text before the run. The run's working directory is the copy's own folder,
     so a flag the publish does not know cannot write a file into the repo.
+    `prep(d)` runs once the log is in the copy and before the publish; `peek(d)` runs after it and
+    before the copy is removed. A caller that needs the folder (a read-only log, the log's bytes
+    after the run) passes one and closes over its own result dict.
     Returns the CompletedProcess and the built html, and removes its folder."""
     d = tempfile.mkdtemp(dir=_run_folder())
     try:
@@ -2646,15 +3192,21 @@ def _publish_page(root, stem, log, flags=("--inline",), tpl_edit=None):
                 edited = tpl_edit(f.read())
             with open(tp, "w", encoding="utf-8") as f:
                 f.write(edited)
+            _build_copy(d)
         with open(os.path.join(d, stem), "w", encoding="utf-8") as f:
             json.dump(log, f)
+        if prep is not None:
+            prep(d)
         out = os.path.join(d, "index.html")
         r = subprocess.run([sys.executable, "-B", os.path.join(d, "publish_dashboard.py")]
                            + list(flags) + [out],
                            capture_output=True, text=True, timeout=60, cwd=d)
         html = open(out, encoding="utf-8").read() if os.path.exists(out) else ""
+        if peek is not None:
+            peek(d)
         return r, html
     finally:
+        _make_writable(d)
         shutil.rmtree(d, ignore_errors=True)
 
 
@@ -2700,11 +3252,12 @@ def _banner_scenarios(root, log, stem):
         runs[("inline-code", state)] = _guard_run(pub, INLINE_CODE, state, True, 0)
         runs[("inline-nocode", state)] = _guard_run(pub, INLINE_NOCODE, state, True, 0)
     runs["cut"] = _guard_run(pub.replace(COMPLETE_DIV, ""), CUT, "loading", False, 0)
-    cdn_tags = _data_dash_tags(tpl)
+    # The CDN runs count the shell's own data-dash tags; the guard's script, created by code,
+    # adds its own tag when it carries data-dash, so the page counts both CDN loads.
     for form, text in (("placeholder", tpl), ("pinned", _pinned(tpl))):
-        runs[("cdn-error", form)] = _guard_run(text, CDN_ERROR, "loading", True, cdn_tags)
-        runs[("cdn-both", form)] = _guard_run(text, CDN_BOTH, "loading", True, cdn_tags)
-    runs["cdn-slow"] = _guard_run(tpl, CDN_SLOW, "loading", True, cdn_tags)
+        runs[("cdn-error", form)] = _cdn_run(text, CDN_ERROR)
+        runs[("cdn-both", form)] = _cdn_run(text, CDN_BOTH)
+    runs["cdn-slow"] = _cdn_run(tpl, CDN_SLOW)
     return r, pub, runs
 
 
@@ -2736,9 +3289,12 @@ def test_guard_banners():
         if runs is None:
             continue
         tpl = _asset(root, "dashboard_template.html")
-        check("%s banners: the shell has two data-dash tags and the --inline page none" % name,
-              _data_dash_tags(tpl) == 2 and _data_dash_tags(pub) == 0,
-              (_data_dash_tags(tpl), _data_dash_tags(pub)))
+        check("%s banners: the shell's only written data-dash tag is its stylesheet link" % name,
+              [t for t, _ in _dash_elements(tpl)] == ["link"], _dash_elements(tpl))
+        check("%s banners: the shell writes no script tag with a src" % name,
+              _scripts_with_src(tpl) == [], _scripts_with_src(tpl))
+        check("%s banners: the --inline page holds no data-dash tag" % name,
+              _data_dash_tags(pub) == 0, _data_dash_tags(pub))
         check("%s banners: the inline page holds its __complete marker once, so it can be cut"
               % name, pub.count(COMPLETE_DIV) == 1, pub.count(COMPLETE_DIV))
 
@@ -2862,11 +3418,11 @@ def test_guard_early_error_and_late_code():
             continue
         tpl = _asset(root, "dashboard_template.html")
 
-        started = _snap(_guard_run(tpl, EARLY_ERROR, "loading", True, 2), "started")["banners"]
+        started = _snap(_cdn_run(tpl, EARLY_ERROR), "started")["banners"]
         check("%s early CDN error: the banner is up when the guard starts, not 8 s later" % name,
               len(started) == 1 and "cdn.jsdelivr.net" in _first_text(started),
               [b["text"][:90] for b in started])
-        after = _snap(_guard_run(tpl, EARLY_ERROR_AFTER_START, "complete", True, 2), "error")
+        after = _snap(_cdn_run(tpl, EARLY_ERROR_AFTER_START, "complete"), "error")
         check("%s early CDN error, control: the same error after the guard started is at once"
               % name, len(after["banners"]) == 1 and "cdn.jsdelivr.net" in _first_text(after["banners"]),
               [b["text"][:90] for b in after["banners"]])
@@ -2885,7 +3441,7 @@ def test_guard_early_error_and_late_code():
         check("%s inline timeout: nothing raises a banner again after the code lands" % name,
               _snap(late, "later")["banners"] == [], len(_snap(late, "later")["banners"]))
 
-        late = _guard_run(tpl, CDN_LATE, "loading", True, 2)
+        late = _cdn_run(tpl, CDN_LATE)
         armed = _snap(late, "timeout")["armed"]
         check("%s CDN timeout: the guard armed its 8 s CDN timer" % name, 8000 in armed, armed)
         check("%s CDN timeout: one banner at 8 s, and it hides .wrap" % name,
@@ -2939,10 +3495,11 @@ def test_shell_needs_dashboard_js():
         shutil.rmtree(root, ignore_errors=True)
 
 
-def _load_publish(root, tag):
+def _build_module():
+    """scripts/build_page.py loaded as a module. Its strip functions and ASSET_TAG are the ones the
+    build embeds in every shipped page, so a case that reads them reads what ships."""
     import importlib.util
-    spec = importlib.util.spec_from_file_location("pd_" + tag,
-                                                  os.path.join(root, "assets/publish_dashboard.py"))
+    spec = importlib.util.spec_from_file_location("build_page_under_test", BUILD)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -2955,19 +3512,71 @@ _EMPTY_NETSUITE = {"lastCompletedRun": "2026-11-11", "lastRunTime": "2026-11-11 
                    "config": {"me": "0", "tool": "0", "account": "0"}, "items": {}}
 
 
-def _asset_lines(root, pub):
-    """Every stylesheet and script line at least 60 characters long, as publish would inline it:
-    comments stripped by the module's own strip_comments, so the test reads what it ships."""
+def _asset_lines(root, bp):
+    """Every stylesheet and script line at least 60 characters long, as the build inlines it: each
+    asset stripped by its own language's strip in build_page, so the test reads what ships."""
     lines = []
-    for f in ("dashboard.css", "dashboard.js"):
-        body = pub.strip_comments(_asset(root, f))
+    for f, strip in (("dashboard.css", bp.strip_css), ("dashboard.js", bp.strip_js)):
+        body = strip(_asset(root, f))
         lines += [l for l in body.split("\n") if len(l.strip()) >= 60]
     return lines
+
+
+def _pinned_url(root):
+    """The commit-pinned jsDelivr URL of this plugin's dashboard.js, as a regex: the form every pin
+    takes. The commit is any 40-hex sha; the value is the pin checker's job, not this test's."""
+    rel = os.path.relpath(os.path.join(root, "assets", "dashboard.js"), REPO).replace(os.sep, "/")
+    return re.compile(r"https://cdn\.jsdelivr\.net/gh/ssemwal-cdc/claude-sharables@[0-9a-f]{40}/"
+                      + re.escape(rel) + r"\Z")
+
+
+def _load_publish(root, tag):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("pd_" + tag,
+                                                  os.path.join(root, "assets/publish_dashboard.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
 
 
 def _is_pinned_cdn_tag(tag):
     return (re.search(r"https://cdn\.jsdelivr\.net/gh/[^/]+/[^@]+@[0-9a-f]{40}/", tag) is not None
             and 'integrity="sha384-' in tag and 'crossorigin="anonymous"' in tag)
+
+
+def _is_pinned_link(attrs):
+    """A stylesheet link at a commit-pinned jsDelivr URL, with its sha384 integrity and crossorigin."""
+    return (re.fullmatch(r"https://cdn\.jsdelivr\.net/gh/[^/]+/[^@]+@[0-9a-f]{40}/\S+",
+                         attrs.get("href", "")) is not None
+            and attrs.get("integrity", "").startswith("sha384-")
+            and attrs.get("crossorigin") == "anonymous")
+
+
+def _loader_pinned(root, body):
+    """A loader body that creates dashboard.js by code, read by the pin check's own reader,
+    shared_blocks._loader_parts: one src, which is the commit-pinned dashboard.js URL, one sha384
+    integrity, and crossOrigin "anonymous" set in the code."""
+    import shared_blocks as sb
+    parts = sb._loader_parts(body)
+    if parts is None or parts[3]:
+        return False
+    srcs, sris, anon, _loose = parts
+    return (len(srcs) == 1 and _pinned_url(root).fullmatch(srcs[0][0]) is not None
+            and len(sris) == 1 and sris[0][0].startswith("sha384-") and anon == 1)
+
+
+def _tags_pinned(root, tags):
+    """The shell's two asset tags, checked by kind. The stylesheet link is a tag: a pinned CDN tag
+    with integrity and crossorigin. The loader is an inline script that creates dashboard.js by
+    code, so its body is read by the pin check's reader, which finds crossOrigin set in the code,
+    not as an attribute."""
+    links = [t for t in tags if t.startswith("<link")]
+    loaders = [t for t in tags if t.startswith("<script")]
+    if len(tags) != 2 or len(links) != 1 or len(loaders) != 1:
+        return False
+    body = re.search(r">(.*)</script>\Z", loaders[0], re.S)
+    return (_is_pinned_cdn_tag(links[0]) and body is not None
+            and _loader_pinned(root, body.group(1)))
 
 
 def _shipped_cases():
@@ -2976,14 +3585,23 @@ def _shipped_cases():
             ("netsuite", NS, "_netsuite_review_log.json", _big_netsuite_log(), _EMPTY_NETSUITE))
 
 
-def _pinned_shell_tags(name, root, pub):
+def _pinned_shell_tags(name, root, bp):
     """The scope every shipped-shell case checks first: the shell's two asset tags are pinned, so
-    each names a commit and holds no __PIN_ token. Returns the tags, or None when the scope fails."""
-    shell_tags = pub.ASSET_TAG.findall(_asset(root, "dashboard_template.html"))
+    each names a commit and holds no __PIN_ token. The shell writes one data-dash tag, its
+    stylesheet link, and no __PIN_ token appears anywhere in the shell. The dashboard script is not
+    written; the guard creates it (case 35). Returns the tags, or None when the scope fails."""
+    shell = _asset(root, "dashboard_template.html")
+    shell_tags = bp.ASSET_TAG.findall(shell)
     pinned = len(shell_tags) == 2 and all("__PIN_" not in t for t in shell_tags)
     check("%s pinned shell: the shipped shell's two asset tags carry no __PIN_ token" % name,
           pinned, shell_tags)
-    return shell_tags if pinned else None
+    written = [t for t, _ in _dash_elements(shell)]
+    only_link = written == ["link"]
+    check("%s pinned shell: the shell's only written asset tag is its stylesheet link" % name,
+          only_link, written)
+    check("%s pinned shell: no __PIN_ token appears anywhere in the shell" % name,
+          "__PIN_" not in shell)
+    return shell_tags if pinned and only_link and "__PIN_" not in shell else None
 
 
 def test_default_publish_inlines_shell():
@@ -2993,11 +3611,12 @@ def test_default_publish_inlines_shell():
 
     The guard's banner text names the bare host cdn.jsdelivr.net, so the URL check matches the
     scheme and the host together, never the host alone."""
+    bp = _build_module()
     for name, root, stem, full, empty in _shipped_cases():
         pub = _load_publish(root, "def_" + name)
-        if _pinned_shell_tags(name, root, pub) is None:
+        if _pinned_shell_tags(name, root, bp) is None:
             continue
-        lines = _asset_lines(root, pub)
+        lines = _asset_lines(root, bp)
         check("%s default publish: the assets have code lines to look for" % name, len(lines) > 0)
         for size, log in (("empty", empty), ("full", full)):
             r, html = _publish_page(root, stem, log, flags=())
@@ -3024,13 +3643,17 @@ def test_default_publish_inlines_shell():
 def test_pinned_shell_publishes_cdn_tags():
     """With --cdn, a pinned shell carries exactly its two pinned CDN tags and no asset bytes, at an
     empty and a full-size queue. The --inline page of the same shell is the control: it carries no
-    data-dash tag and holds the code's own lines."""
+    data-dash tag and holds the code's own lines.
+    With --cdn, a pinned shell writes exactly its one pinned stylesheet link and no script tag, and
+    no asset bytes. The script is created by code (case 35)."""
+    bp = _build_module()
     for name, root, stem, full, empty in _shipped_cases():
         pub = _load_publish(root, "pin_" + name)
-        shell_tags = _pinned_shell_tags(name, root, pub)
+        shell_tags = _pinned_shell_tags(name, root, bp)
         if shell_tags is None:
             continue
-        lines = _asset_lines(root, pub)
+        shell_links = [a for _, a in _dash_elements(_asset(root, "dashboard_template.html"))]
+        lines = _asset_lines(root, bp)
         check("%s pinned shell: the assets have code lines to look for" % name, len(lines) > 0)
         for size, log in (("empty", empty), ("full", full)):
             r, html = _publish_page(root, stem, log, flags=("--cdn",))
@@ -3038,12 +3661,20 @@ def test_pinned_shell_publishes_cdn_tags():
                   r.returncode == 0 and html != "", (r.stderr or r.stdout)[-200:])
             if r.returncode != 0 or not html:
                 continue
-            page_tags = pub.ASSET_TAG.findall(html)
+            page_tags = bp.ASSET_TAG.findall(html)
             check("%s pinned shell (%s): the page carries exactly the shell's two tags"
                   % (name, size), page_tags == shell_tags, page_tags)
             check("%s pinned shell (%s): each tag is a pinned CDN tag with integrity and crossorigin"
-                  % (name, size), len(page_tags) == 2 and all(_is_pinned_cdn_tag(t) for t in page_tags),
-                  page_tags)
+                  % (name, size), _tags_pinned(root, page_tags), page_tags)
+            page = _dash_elements(html)
+            check("%s pinned shell (%s): the page writes exactly one data-dash tag, the stylesheet link"
+                  % (name, size), [t for t, _ in page] == ["link"], [t for t, _ in page])
+            check("%s pinned shell (%s): the link is the shell's own link, unchanged" % (name, size),
+                  [a for _, a in page] == shell_links, [a for _, a in page])
+            check("%s pinned shell (%s): the link is pinned, with integrity and crossorigin"
+                  % (name, size), len(page) == 1 and _is_pinned_link(page[0][1]), page)
+            check("%s pinned shell (%s): no script names a src, so no dashboard.js tag is written"
+                  % (name, size), _scripts_with_src(html) == [], _scripts_with_src(html)[:1])
             check("%s pinned shell (%s): no <style> element is inlined" % (name, size),
                   "<style" not in html)
             check("%s pinned shell (%s): no stylesheet or script line is inlined" % (name, size),
@@ -3056,20 +3687,236 @@ def test_pinned_shell_publishes_cdn_tags():
                   % (name, size), any(l in inl for l in lines))
 
 
+def test_cdn_script_created_by_code():
+    """Contract 30: a --cdn page's guard creates the dashboard script by code and attaches it. The
+    script's src is the commit-pinned dashboard.js URL, its integrity is a sha384 of 64 base64
+    characters, and its crossOrigin is anonymous, as a property or an attribute. Read in the
+    harness at the widget's own state (readyState complete), after the zero-delay timers run."""
+    for name, root, stem, full, empty in _shipped_cases():
+        want = _pinned_url(root)
+        for size, log in (("empty", empty), ("full", full)):
+            r, html = _publish_page(root, stem, log, flags=("--cdn",))
+            if r.returncode != 0 or not html:
+                check("%s CDN page (%s): publish with --cdn runs" % (name, size), False,
+                      (r.stderr or r.stdout)[-200:])
+                continue
+            rc, snaps, err = _page_run(html, [["advance", 0], ["snap", "load"]])
+            if rc != 0 or not snaps:
+                check("%s CDN page (%s): the page's scripts run in the harness" % (name, size),
+                      False, err[-200:])
+                continue
+            made = _snap(snaps, "load")["created"]
+            check("%s CDN page (%s): the guard creates one script by code and attaches it"
+                  % (name, size), len(made) == 1, len(made))
+            if len(made) != 1:
+                continue
+            e = made[0]
+            check("%s CDN page (%s): the created script's src is the pinned dashboard.js URL"
+                  % (name, size), want.match(e["src"] or "") is not None, e["src"])
+            check("%s CDN page (%s): its integrity is sha384 of 64 base64 characters"
+                  % (name, size), re.fullmatch(r"sha384-[A-Za-z0-9+/]{64}", e["integrity"] or "")
+                  is not None, e["integrity"])
+            check("%s CDN page (%s): its crossOrigin is anonymous" % (name, size),
+                  e["crossOrigin"] == "anonymous", e["crossOrigin"])
+
+
+def test_cdn_script_error_shows_cdn_banner():
+    """Contract 31, error path: when the script the guard created fails, its error event draws one
+    CDN banner that names cdn.jsdelivr.net and hides .wrap. The banner is still the one banner at
+    the 8 s mark."""
+    steps = [["advance", 0], ["snap", "load"], ["fire", "error"], ["advance", 0], ["snap", "error"],
+             ["advance", 8000], ["snap", "8 s"]]
+    for name, root, stem, full, empty in _shipped_cases():
+        for size, log in (("empty", empty), ("full", full)):
+            r, html = _publish_page(root, stem, log, flags=("--cdn",))
+            if r.returncode != 0 or not html:
+                check("%s CDN page, script error (%s): publish with --cdn runs" % (name, size),
+                      False, (r.stderr or r.stdout)[-200:])
+                continue
+            rc, snaps, err = _page_run(html, steps)
+            if rc != 0 or not snaps:
+                check("%s CDN page, script error (%s): the page's scripts run in the harness"
+                      % (name, size), False, err[-200:])
+                continue
+            made = _snap(snaps, "load")["created"]
+            check("%s CDN page, script error (%s): the guard creates the script whose error it handles"
+                  % (name, size), len(made) == 1, len(made))
+            if len(made) != 1:
+                continue
+            err_snap = _snap(snaps, "error")
+            check("%s CDN page, script error (%s): one banner names cdn.jsdelivr.net"
+                  % (name, size), len(err_snap["banners"]) == 1
+                  and "cdn.jsdelivr.net" in _first_text(err_snap["banners"]),
+                  [b["text"][:90] for b in err_snap["banners"]])
+            check("%s CDN page, script error (%s): the banner hides the page body (.wrap)"
+                  % (name, size), bool(err_snap["banners"]) and err_snap["wrapHidden"],
+                  err_snap["wrapHidden"])
+            check("%s CDN page, script error (%s): still one banner at 8 s" % (name, size),
+                  len(_snap(snaps, "8 s")["banners"]) == 1, len(_snap(snaps, "8 s")["banners"]))
+
+
+def test_cdn_script_unreported_shows_cdn_banner():
+    """Contract 31, wait path: a created script that never reports, with window.__dashOK still
+    unset, draws the CDN banner at the guard's 8 s CDN wait and not before, and hides .wrap.
+    The timeout itself also holds on the old page; the red here is the missing script."""
+    steps = [["advance", 0], ["snap", "load"], ["advance", 7999], ["snap", "7.999 s"],
+             ["advance", 1], ["snap", "8 s"]]
+    for name, root, stem, full, empty in _shipped_cases():
+        for size, log in (("empty", empty), ("full", full)):
+            r, html = _publish_page(root, stem, log, flags=("--cdn",))
+            if r.returncode != 0 or not html:
+                check("%s CDN page, no report (%s): publish with --cdn runs" % (name, size),
+                      False, (r.stderr or r.stdout)[-200:])
+                continue
+            rc, snaps, err = _page_run(html, steps)
+            if rc != 0 or not snaps:
+                check("%s CDN page, no report (%s): the page's scripts run in the harness"
+                      % (name, size), False, err[-200:])
+                continue
+            made = _snap(snaps, "load")["created"]
+            check("%s CDN page, no report (%s): the guard creates the script it waits on"
+                  % (name, size), len(made) == 1, len(made))
+            if len(made) != 1:
+                continue
+            check("%s CDN page, no report (%s): no banner before the 8 s wait ends" % (name, size),
+                  not _snap(snaps, "7.999 s")["banners"],
+                  [b["text"][:60] for b in _snap(snaps, "7.999 s")["banners"]])
+            at = _snap(snaps, "8 s")
+            check("%s CDN page, no report (%s): at 8 s one banner names cdn.jsdelivr.net and hides .wrap"
+                  % (name, size), len(at["banners"]) == 1 and "cdn.jsdelivr.net" in _first_text(at["banners"])
+                  and at["wrapHidden"], [b["text"][:90] for b in at["banners"]])
+
+
+# The guard counts #dash-loader as one pending load until the script the loader makes joins the
+# [data-dash] set. The loader is held back (defer_loader) and runs on its own step. In the first
+# and last cases the link settles before the loader runs, as a stylesheet does.
+LOADER_THEN = [["settle", False], ["dcl"], ["advance", 0], ["snap", "started"], ["loader"],
+               ["advance", 0], ["snap", "loader"], ["code"], ["fire", "load"], ["advance", 0],
+               ["snap", "code"], ["advance", 8000], ["snap", "8 s"]]
+LOADER_FIRST = [["loader"], ["settle", False], ["dcl"], ["advance", 0], ["snap", "started"],
+                ["code"], ["fire", "load"], ["advance", 0], ["snap", "code"],
+                ["advance", 8000], ["snap", "8 s"]]
+LOADER_NEVER = [["settle", False], ["advance", 0], ["snap", "start"], ["advance", 7999],
+                ["snap", "7.999 s"], ["advance", 1], ["snap", "8 s"]]
+LOADER_LATE = [["settle", False], ["advance", 8000], ["snap", "8 s"], ["loader"], ["code"],
+               ["fire", "load"], ["advance", 0], ["snap", "code landed"], ["advance", 8000],
+               ["snap", "later"]]
+
+
+def _held_snaps(label, html, steps, state):
+    """The page's scripts with the loader held back, through steps, in the widget's state or the
+    loading one. Returns the snaps, or None after a check that names the harness failure."""
+    rc, snaps, err = _page_run(html, steps, state, True, defer_loader=True)
+    if rc != 0 or not snaps:
+        check("%s: the page's scripts run in the harness, loader held back" % label, False, err[-200:])
+        return None
+    return snaps
+
+
+def _banner_names(snap):
+    return [b["text"][:60] for b in snap["banners"]]
+
+
+def test_guard_waits_for_loader():
+    """The guard waits for the loader's script, at each shipped shell's empty and full-size queue.
+    Link first: the link settles before the guard starts and the loader has made no script, so no
+    banner shows until the loader's script reports (red on the old code, which counts the link alone
+    and shows the code banner at once). Loader first, the control: the script exists before the link
+    settles, and no banner shows (green on the old code). Loader never: the 8 s wait draws the CDN
+    banner (red on the old code, which draws the code banner at once). Loader late: the banner the
+    8 s wait drew clears when the code sets __dashOK (green on the old code too)."""
+    for name, root, stem, full, empty in _shipped_cases():
+        for size, log in (("empty", empty), ("full", full)):
+            label = "%s loader page (%s)" % (name, size)
+            r, html = _publish_page(root, stem, log, flags=("--cdn",))
+            if r.returncode != 0 or not html:
+                check("%s: publish with --cdn runs" % label, False, (r.stderr or r.stdout)[-200:])
+                continue
+            written = [t for t, _ in _dash_elements(html)]
+            check("%s: the page holds #dash-loader and writes only its stylesheet link" % label,
+                  "dash-loader" in _parse(html).ids and written == ["link"], written)
+
+            snaps = _held_snaps("%s, link first" % label, html, LOADER_THEN, "loading")
+            if snaps:
+                check("%s, link first: the loader has made no script when the guard starts" % label,
+                      _snap(snaps, "started")["created"] == [], _snap(snaps, "started")["created"])
+                for mark in ("started", "loader", "code", "8 s"):
+                    check("%s, link first: no banner at %s" % (label, mark),
+                          not _snap(snaps, mark)["banners"], _banner_names(_snap(snaps, mark)))
+
+            snaps = _held_snaps("%s, loader first" % label, html, LOADER_FIRST, "loading")
+            if snaps:
+                check("%s, loader first (control): its script is made before the link settles" % label,
+                      len(_snap(snaps, "started")["created"]) == 1, len(_snap(snaps, "started")["created"]))
+                for mark in ("started", "code", "8 s"):
+                    check("%s, loader first (control): no banner at %s" % (label, mark),
+                          not _snap(snaps, mark)["banners"], _banner_names(_snap(snaps, mark)))
+
+            snaps = _held_snaps("%s, loader never runs" % label, html, LOADER_NEVER, "complete")
+            if snaps:
+                check("%s, loader never runs: the loader has made no script by 8 s" % label,
+                      _snap(snaps, "8 s")["created"] == [], _snap(snaps, "8 s")["created"])
+                early = _banner_names(_snap(snaps, "start")) + _banner_names(_snap(snaps, "7.999 s"))
+                check("%s, loader never runs: no banner before the 8 s wait ends" % label,
+                      not early, early)
+                at = _snap(snaps, "8 s")
+                check("%s, loader never runs: at 8 s one banner names cdn.jsdelivr.net and hides .wrap"
+                      % label, len(at["banners"]) == 1 and "cdn.jsdelivr.net" in _first_text(at["banners"])
+                      and at["wrapHidden"], _banner_names(at))
+
+            snaps = _held_snaps("%s, loader late" % label, html, LOADER_LATE, "complete")
+            if snaps:
+                at = _snap(snaps, "8 s")
+                check("%s, loader late: at 8 s the loader has made no script" % label,
+                      at["created"] == [], at["created"])
+                check("%s, loader late: at 8 s one banner names cdn.jsdelivr.net and hides .wrap" % label,
+                      len(at["banners"]) == 1 and "cdn.jsdelivr.net" in _first_text(at["banners"])
+                      and at["wrapHidden"], _banner_names(at))
+                done = _snap(snaps, "code landed")
+                check("%s, loader late: the banner clears when __dashOK is set" % label,
+                      not done["banners"] and not done["wrapHidden"], _banner_names(done))
+                check("%s, loader late: nothing raises a banner again" % label,
+                      not _snap(snaps, "later")["banners"], _banner_names(_snap(snaps, "later")))
+
+
+def test_default_publish_creates_no_script():
+    """Contract 32, control: the default publish (no flag) has no code that creates a script, so
+    it names no pinned dashboard.js URL in a script either. Green on the old code; it holds the
+    default page unchanged. The default page is not run here: its inlined dashboard code would run
+    against the stub document."""
+    for name, root, stem, full, empty in _shipped_cases():
+        for size, log in (("empty", empty), ("full", full)):
+            r, html = _publish_page(root, stem, log, flags=())
+            if r.returncode != 0 or not html:
+                check("%s default publish (%s): publish runs with no flag" % (name, size), False,
+                      (r.stderr or r.stdout)[-200:])
+                continue
+            made = re.findall(r"createElement\(\s*[\"']script[\"']\s*\)", html)
+            check("%s default publish (%s): no code in the page creates a script" % (name, size),
+                  not made, len(made))
+            check("%s default publish (%s): the page names no dashboard.js CDN URL" % (name, size),
+                  re.search(r"https://cdn\.jsdelivr\.net/gh/\S*dashboard\.js", html) is None)
+
+
+def test_cdn_page_inline_scripts_run():
+    """Control for the harness: the --cdn page's inline scripts, the guard and the data block, run
+    with no error at each size, and the page's data-dash tags are the link alone. Green on the old
+    code. It shows the runner reads a --cdn page before any new claim rests on it."""
+    for name, root, stem, full, empty in _shipped_cases():
+        for size, log in (("empty", empty), ("full", full)):
+            r, html = _publish_page(root, stem, log, flags=("--cdn",))
+            if r.returncode != 0 or not html:
+                check("%s CDN page control (%s): publish with --cdn runs" % (name, size), False,
+                      (r.stderr or r.stdout)[-200:])
+                continue
+            rc, snaps, err = _page_run(html, [["advance", 0], ["snap", "load"]])
+            check("%s CDN page control (%s): every inline script runs in the harness with no error"
+                  % (name, size), rc == 0 and len(snaps) == 1, err[-200:])
+
+
 def test_published_page_has_no_comments():
-    """The built page carries no comment but the two data sentinels, and stripping never
-    touches a string."""
-    for name, root, tag in (("procore", PC, "pc"), ("netsuite", NS, "ns")):
-        mod = _load_publish(root, tag)
-        tricky = ('a{background:url("data:x;//y /* z */")}\n/* c */\n'
-                  'var s=\'/* no */\';/* t */ var q="http://h//p";\n<p>Don\'t</p>\n'
-                  + mod.S + '{}' + mod.E + '\n')
-        out = mod.strip_comments(tricky)
-        want = ('a{background:url("data:x;//y /* z */")}\n'
-                'var s=\'/* no */\'; var q="http://h//p";\n<p>Don\'t</p>\n'
-                + mod.S + '{}' + mod.E + '\n')
-        check("%s strip: strings survive, comments go, sentinels stay" % name, out == want,
-              repr(out))
+    """The published page carries no comment but the two data sentinels. What the strip keeps
+    inside a string is checked by test_build_keeps_strings_and_refuses_unsafe_sources."""
     for name, root, log, stem in (("procore", PC, _big_procore_log(), "_procore_review_log.json"),
                                   ("netsuite", NS, _big_netsuite_log(), "_netsuite_review_log.json")):
         r, html = _publish_page(root, stem, log)
@@ -3208,6 +4055,835 @@ def test_detail_cap():
               "BILL-LONG" in sent and "Read-only" in sent, err or o)
 
 
+# ------------------------------------- 30. item history labels (both dashboards, owner 2026-11-30)
+# Each row says how it stands against the last review: New, Changed (with what changed),
+# "<Verdict> since <date> · N days" for a waiting verdict held over two or more reviews, or
+# "Unchanged since last review". Each published row carries `hist` {k, was, since, atLeast}.
+# Fields the contract names: verdictSince, prevVerdict, prevAmount, changed, skipCause, and the
+# existing lastSeenPending and reviewedOn. Two fields it does not name are set only here, in
+# _HIST_PRIOR_KEY and _hist_log: the previous run's time (absent on a first run), and the rule that
+# lastSeenPending holds the last review that found the item pending (the prior run's date for an
+# item pending then). Labels are read from each row's own text, with tags stripped, so the
+# markup can change without moving a case.
+_HIST_NOW = "2026-12-03"
+_HIST_PRIOR = "2026-11-26"
+_HIST_PRIOR_KEY = "priorRunTime"
+_HIST_PC_STEM = "_procore_review_log.json"
+_HIST_NS_STEM = "_netsuite_review_log.json"
+_HIST_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+_HIST_ROW = re.compile(r'id="row(-?\d+)"')
+_HIST_CUT = re.compile(r"</details>|<details|<summary|<h2|class=\"empty")
+_HIST_SINCE_ANY = re.compile(r"\bsince (at least )?(\d{4}-\d\d-\d\d|[A-Z][a-z]{2} \d{1,2}\b"
+                             r"|\d{1,2}/\d{1,2}\b|\d{1,2} [A-Z][a-z]{2}\b)")
+_HIST_CONTROLS = ("<button", "<input", "<select", "<textarea")
+_HIST_CAUSES = (("cost-blank", "Accepted cost is blank in Procore"),
+                ("no-support", "No support attached"),
+                ("support-unread", "Support could not be read"),
+                ("no-folder", "Support not read: no folder connected"),
+                ("not-mapped", "Cost field not mapped in setup"),
+                ("proposed-mismatch", "Vendor Proposed does not match the proposal"),
+                ("not-added-up", "Commitment could not be added up"),
+                ("check-not-run", "A check could not run"),
+                ("other", "Other"))
+
+
+def _hist_text(fragment):
+    """The visible text of a markup fragment: tags become spaces, entities decode, spaces collapse."""
+    import html as htmllib
+    return re.sub(r"\s+", " ", htmllib.unescape(re.sub(r"<[^>]+>", " ", fragment))).strip()
+
+
+def _hist_row_texts(secs):
+    """{row id: visible text} for every row in the rendered sections. A row runs from its own id
+    to the next row, or to the first group or heading after it, so a label is read from its own row."""
+    out = {}
+    for sec in secs.values():
+        ms = list(_HIST_ROW.finditer(sec))
+        for n, m in enumerate(ms):
+            end = ms[n + 1].start() if n + 1 < len(ms) else len(sec)
+            seg = sec[m.start():end]
+            cut = _HIST_CUT.search(seg)
+            out[m.group(1)] = _hist_text(seg[:cut.start()] if cut else seg)
+    return out
+
+
+def _hist_since(text, word):
+    """The `<word> since ...` label in `text`, read as its parts, or None."""
+    m = re.search(r"\b%s since (at least )?(.{1,40}?) · (\d+)(\+?) days" % re.escape(word), text)
+    if not m:
+        return None
+    return {"atleast": m.group(1) is not None, "date": m.group(2), "n": m.group(3),
+            "plus": m.group(4) == "+"}
+
+
+def _hist_has_since(text):
+    return _HIST_SINCE_ANY.search(text) is not None
+
+
+def _hist_date_ok(text, iso):
+    """A since date in any of the forms a page might use: ISO, 'Nov 28', '11/28' or '28 Nov'."""
+    y, mo, d = (int(x) for x in iso.split("-"))
+    forms = (iso, "%s %d" % (_HIST_MONTHS[mo - 1], d), "%d/%d" % (mo, d), "%d %s" % (d, _HIST_MONTHS[mo - 1]))
+    return any(f in text for f in forms)
+
+
+def _hist_item(plugin, rid, doc, verdict, **kw):
+    """One log entry for either plugin. Procore's entry is _base's shape; NetSuite's is keyed by
+    record id. A history-open NetSuite item gets the warning publish needs, so it is not demoted."""
+    amount = kw.pop("amount", 1000)
+    if plugin == "procore":
+        b = _base(itemId=rid, docNo=doc, verdict=verdict, amount=amount)
+    else:
+        b = {"type": "Bill", "docNo": doc, "vendor": "V", "amount": amount, "trandate": "8/1/2026",
+             "verdict": verdict, "head": "h", "facts": ["f"], "detail": "d"}
+        if verdict == "history-open":
+            b["poWarning"] = "Billed ahead of vendor history"
+    b["reviewedOn"] = _HIST_NOW
+    b.update(kw)
+    return b
+
+
+def _hist_log(plugin, items, prior=True, config=None):
+    """The log one run writes. `prior` False is a first run: _HIST_PRIOR_KEY is then absent.
+    `config`, when given, replaces the default config (Procore: a custom-tool map that leaves a subtype out)."""
+    if plugin == "procore":
+        log = {"lastCompletedRun": _HIST_NOW, "lastRunTime": _HIST_NOW + " 09:00", "suppressed": 0,
+               "config": config or {"company": "0", "icrToolId": "0"}, "items": items}
+    else:
+        log = {"lastCompletedRun": _HIST_NOW, "lastRunTime": _HIST_NOW + " 09:00",
+               "config": config or {"account": "1"}, "items": items}
+    if prior:
+        log[_HIST_PRIOR_KEY] = _HIST_PRIOR + " 09:00"
+    return log
+
+
+def _hist_publish(plugin, items, prior=True, config=None, prep=None, peek=None):
+    root, stem = (PC, _HIST_PC_STEM) if plugin == "procore" else (NS, _HIST_NS_STEM)
+    return _publish_page(root, stem, _hist_log(plugin, items, prior, config), prep=prep, peek=peek)
+
+
+def _hist_blob(html):
+    m = re.search(r"/\*__REVIEW_DATA__\*/(.*?)/\*__END__\*/", html, re.S)
+    return json.loads(m.group(1)) if m else {}
+
+
+def _hist_render(html, now=(2026, 12, 3, 9)):
+    """Render a published page with its clock pinned, or return None and fail one check when the
+    page's own code errors (the render is then not run again)."""
+    d = tempfile.mkdtemp(dir=_run_folder())
+    try:
+        p = os.path.join(d, "index.html")
+        with open(p, "w", encoding="utf-8") as f:
+            f.write(html)
+        return _render_page(p, now=now)[0]
+    except SystemExit as e:
+        check("history: the published page renders with no error", False, str(e)[-200:])
+        return None
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def _hist_controls(secs):
+    return sum(sec.count(tag) for sec in secs.values() for tag in _HIST_CONTROLS)
+
+
+def _hist_check_hist(name, it, exp):
+    """Publish's `hist` for one row: its shape, and the k and since the contract gives it."""
+    check("%s: publish keeps the row" % name, it is not None)
+    if it is None:
+        return
+    h = it.get("hist")
+    check("%s: publish writes hist with a k" % name, isinstance(h, dict) and "k" in h, h)
+    if not isinstance(h, dict):
+        return
+    check("%s: hist keys are k, was, since, atLeast" % name,
+          set(h) <= {"k", "was", "since", "atLeast"}, sorted(h))
+    if exp.get("k") is not None:
+        check("%s: hist.k is %s" % (name, exp["k"]), h.get("k") == exp["k"], h)
+    check("%s: hist.since is %s" % (name, "set" if exp.get("since") else "empty"),
+          bool(h.get("since")) == bool(exp.get("since")), h)
+    if exp.get("says"):
+        check("%s: hist.was names what changed" % name, bool(h.get("was")), h)
+    if exp.get("atleast"):
+        check("%s: hist.atLeast marks a start date that is only a floor" % name,
+              bool(h.get("atLeast")), h)
+
+
+def _hist_check_row(name, t, exp):
+    """The labels one row shows. Scope first: the row must render before any label is read."""
+    check("%s: the row renders on the page" % name, t is not None, "no row with this id")
+    if t is None:
+        return
+    shown = lambda word: bool(re.search(r"\b%s\b" % word, t))
+    check("%s: New %s" % (name, "shows" if exp.get("new") else "does not show"),
+          shown("New") == bool(exp.get("new")), t[:200])
+    check("%s: Changed %s" % (name, "shows" if exp.get("changed") else "does not show"),
+          shown("Changed") == bool(exp.get("changed")), t[:200])
+    if exp.get("says"):
+        check("%s: Changed says what changed (%s)" % (name, exp["says"]),
+              re.search(exp["says"], t) is not None, t[:200])
+    # Unchanged is absent unless a case says otherwise: a New, Changed or since row never shows it.
+    unchanged = exp.get("unchanged", False)
+    if unchanged is not None:
+        check("%s: Unchanged since last review %s" % (name, "shows" if unchanged else "does not show"),
+              ("Unchanged since last review" in t) == bool(unchanged), t[:200])
+    if exp.get("since"):
+        word, iso, n = exp["since"]
+        m = _hist_since(t, word)
+        check("%s: reads '%s since <date> · %s days'" % (name, word, n),
+              m is not None and m["n"] == n and m["plus"] == bool(exp.get("atleast"))
+              and m["atleast"] == bool(exp.get("atleast")), t[:200])
+        if m:
+            check("%s: since label names the start date %s" % (name, iso),
+                  _hist_date_ok(m["date"], iso), m["date"])
+    else:
+        check("%s: no since label" % name, not _hist_has_since(t), t[:200])
+
+
+# The rule rows, one list per plugin: (record id, doc, verdict, history fields, expectation).
+# `since` is (verdict word, start date, day count). Fixture amounts are placeholders.
+_HIST_RULES = {
+    "procore": (
+        ("7101", "#NEW-FIRST", "flagged", {"verdictSince": _HIST_NOW},
+         {"k": "new", "new": True}),
+        ("7102", "#NEW-BACK", "flagged", {"lastSeenPending": "2026-11-05", "verdictSince": _HIST_NOW},
+         {"k": "new", "new": True}),
+        ("7103", "#CHG-VERDICT", "flagged",
+         {"prevVerdict": "clear", "prevAmount": 1000, "lastSeenPending": _HIST_PRIOR,
+          "verdictSince": _HIST_NOW, "changed": ["verdict"]},
+         {"k": "chg", "changed": True, "says": r"was Clear"}),
+        ("7104", "#CHG-AMOUNT", "flagged",
+         {"amount": 2000, "prevVerdict": "flagged", "prevAmount": 1000, "lastSeenPending": _HIST_PRIOR,
+          "verdictSince": "2026-11-28", "changed": ["amount"]},
+         {"k": "chg", "changed": True, "says": r"amount was \$?1,?000", "since": ("Flagged", "2026-11-28", "5")}),
+        ("7105", "#CHG-FIELD", "clear",
+         {"prevVerdict": "clear", "prevAmount": 1000, "lastSeenPending": _HIST_PRIOR,
+          "verdictSince": "2026-11-20", "changed": ["field:Checked figure"]},
+         {"k": "chg", "changed": True, "says": r"Checked figure"}),
+        ("7106", "#CHG-ATTACH", "clear",
+         {"prevVerdict": "clear", "prevAmount": 1000, "lastSeenPending": _HIST_PRIOR,
+          "verdictSince": "2026-11-20", "changed": ["attachment"]},
+         {"k": "chg", "changed": True, "says": r"(?i)attach"}),
+        ("7107", "#SINCE-HELD", "flagged",
+         {"prevVerdict": "flagged", "prevAmount": 1000, "lastSeenPending": _HIST_PRIOR,
+          "verdictSince": _HIST_PRIOR, "changed": []},
+         {"k": "same", "since": ("Flagged", _HIST_PRIOR, "7")}),
+        ("7108", "#UNCH-CLEAR", "clear",
+         {"prevVerdict": "clear", "prevAmount": 1000, "lastSeenPending": _HIST_PRIOR,
+          "verdictSince": "2026-11-20", "changed": []},
+         {"k": "same", "unchanged": True}),
+        ("7109", "#UNCH-TIED", "tied",
+         {"prevVerdict": "tied", "prevAmount": 1000, "lastSeenPending": _HIST_PRIOR,
+          "verdictSince": "2026-11-20", "changed": []},
+         {"k": "same", "unchanged": True}),
+        ("7110", "#PREC-NEW", "flagged",
+         {"amount": 2000, "prevAmount": 1000, "lastSeenPending": "2026-11-05",
+          "verdictSince": _HIST_NOW, "changed": ["amount"]},
+         {"k": "new", "new": True}),
+        ("7112", "#GATE-HELD", "ungated",
+         {"prevVerdict": "ungated", "prevAmount": 1000, "lastSeenPending": _HIST_PRIOR,
+          "verdictSince": "2026-11-22", "changed": []},
+         {"k": "same", "since": ("Gate unknown", "2026-11-22", "11")}),
+        ("7113", "#SKIP-HELD", "skipped",
+         {"skipCause": "cost-blank", "prevVerdict": "skipped", "prevAmount": 1000,
+          "lastSeenPending": _HIST_PRIOR, "verdictSince": "2026-11-30", "changed": []},
+         {"k": "same", "since": ("Skipped", "2026-11-30", "3")}),
+    ),
+    "netsuite": (
+        ("7201", "#NEW-BACK", "flagged", {"lastSeenPending": "2026-11-05", "verdictSince": _HIST_NOW},
+         {"k": "new", "new": True}),
+        ("7202", "#CHG-VERDICT", "flagged",
+         {"prevVerdict": "clear", "prevAmount": 1000, "lastSeenPending": _HIST_PRIOR,
+          "verdictSince": _HIST_NOW, "changed": ["verdict"]},
+         {"k": "chg", "changed": True, "says": r"was Clear"}),
+        ("7203", "#CHG-AMOUNT", "flagged",
+         {"amount": 2000, "prevVerdict": "flagged", "prevAmount": 1000, "lastSeenPending": _HIST_PRIOR,
+          "verdictSince": "2026-11-29", "changed": ["amount"]},
+         {"k": "chg", "changed": True, "says": r"amount was \$?1,?000", "since": ("Flagged", "2026-11-29", "4")}),
+        ("7204", "#CHG-ATTACH", "clear",
+         {"prevVerdict": "clear", "prevAmount": 1000, "lastSeenPending": _HIST_PRIOR,
+          "verdictSince": "2026-11-20", "changed": ["attachment"]},
+         {"k": "chg", "changed": True, "says": r"(?i)attach"}),
+        ("7205", "#HIST-SINCE", "history-open",
+         {"prevVerdict": "history-open", "prevAmount": 1000, "lastSeenPending": _HIST_PRIOR,
+          "verdictSince": "2026-11-28", "changed": []},
+         {"k": "same", "since": ("History open", "2026-11-28", "5")}),
+        ("7206", "#UNCH-CLEAR", "clear",
+         {"prevVerdict": "clear", "prevAmount": 1000, "lastSeenPending": _HIST_PRIOR,
+          "verdictSince": "2026-11-20", "changed": []},
+         {"k": "same", "unchanged": True}),
+        ("7207", "#PREC-NEW", "flagged",
+         {"amount": 2000, "prevAmount": 1000, "lastSeenPending": "2026-11-05",
+          "verdictSince": _HIST_NOW, "changed": ["amount"]},
+         {"k": "new", "new": True}),
+        ("7208", "#FLG-SINCE", "flagged",
+         {"prevVerdict": "flagged", "prevAmount": 1000, "lastSeenPending": _HIST_PRIOR,
+          "verdictSince": _HIST_PRIOR, "changed": []},
+         {"k": "same", "since": ("Flagged", _HIST_PRIOR, "7")}),
+    ),
+}
+
+
+def _hist_rules_items(plugin, with_history=True):
+    items = {}
+    for rid, doc, verdict, kw, _exp in _HIST_RULES[plugin]:
+        items[rid] = _hist_item(plugin, rid, doc, verdict, **(dict(kw) if with_history else {}))
+    return items
+
+
+def test_history_labels():
+    """Each rule, on each dashboard: New (brand new, and back after leaving the queue), Changed
+    (the verdict, an amount, a checked field, an attachment), `since` on a waiting verdict held
+    over two reviews, and Unchanged on a settled verdict. Precedence: New beats Changed, a held
+    waiting verdict with a changed figure shows both, and `since` hides Unchanged. Tied (Procore)
+    never carries `since`. Checked on publish's `hist` and on the rendered row text."""
+    for plugin in ("procore", "netsuite"):
+        label = "history %s" % plugin
+        r, html = _hist_publish(plugin, _hist_rules_items(plugin))
+        check("%s: publish runs with the history fields" % label, r.returncode == 0,
+              (r.stderr or r.stdout)[-200:])
+        if r.returncode != 0:
+            continue
+        by = {i["doc"]: i for i in _hist_blob(html).get("items", [])}
+        for rid, doc, verdict, kw, exp in _HIST_RULES[plugin]:
+            _hist_check_hist("%s %s" % (label, doc), by.get(doc), exp)
+        secs = _hist_render(html)
+        if secs is None:
+            continue
+        texts = _hist_row_texts(secs)
+        for rid, doc, verdict, kw, exp in _HIST_RULES[plugin]:
+            _hist_check_row("%s %s" % (label, doc), texts.get(rid), exp)
+
+
+def test_history_first_run():
+    """A first run (no prior run in the log) shows no New, Changed, since or Unchanged label on
+    any row, even where the entries carry history, and the page says why."""
+    for plugin in ("procore", "netsuite"):
+        label = "history first run %s" % plugin
+        items = {}
+        for rid, doc, verdict, kw, _exp in _HIST_RULES[plugin]:
+            extra = {"skipCause": kw["skipCause"]} if "skipCause" in kw else {}
+            items[rid] = _hist_item(plugin, rid, doc, verdict, verdictSince=_HIST_NOW, **extra)
+        r, html = _hist_publish(plugin, items, prior=False)
+        check("%s: publish runs" % label, r.returncode == 0, (r.stderr or r.stdout)[-200:])
+        if r.returncode != 0:
+            continue
+        secs = _hist_render(html)
+        if secs is None:
+            continue
+        # Rows that sit in the list: the skipped row is in a group, checked by the page text below.
+        live = [(rid, doc) for rid, doc, verdict, _kw, _e in _HIST_RULES[plugin] if verdict != "skipped"]
+        texts = _hist_row_texts(secs)
+        for rid, doc in live:
+            _hist_check_row("%s %s" % (label, doc), texts.get(rid), {"unchanged": False})
+        page = _hist_text(" ".join(secs.values()))
+        check("%s: no since label anywhere on the page" % label, not _hist_has_since(page), page[:200])
+        check("%s: no Unchanged label anywhere on the page" % label,
+              "Unchanged since last review" not in page, page[:200])
+        check("%s: the page says why there are no labels" % label,
+              re.search(r"first review", page, re.I) is not None, page[:200])
+
+
+def test_history_old_log_control():
+    """Control, green on the old code too: a log written before history labels, with none of the new
+    fields and no prior run, publishes and renders with no error and no New, Changed or Unchanged
+    label. The old fields it does carry (reviewedOn, lastSeenPending) must not be read as history."""
+    for plugin in ("procore", "netsuite"):
+        label = "history old log %s" % plugin
+        items = {
+            "7401": _hist_item(plugin, "7401", "#OLD-FLG", "flagged",
+                               reviewedOn=_HIST_PRIOR, lastSeenPending=_HIST_PRIOR),
+            "7402": _hist_item(plugin, "7402", "#OLD-CLR", "clear",
+                               reviewedOn=_HIST_PRIOR, lastSeenPending=_HIST_PRIOR),
+        }
+        r, html = _hist_publish(plugin, items, prior=False)
+        check("%s: the old log publishes" % label, r.returncode == 0, (r.stderr or r.stdout)[-200:])
+        if r.returncode != 0:
+            continue
+        secs = _hist_render(html)
+        if secs is None:
+            continue
+        texts = _hist_row_texts(secs)
+        check("%s: its rows render" % label, len(texts) == len(items), sorted(texts))
+        for rid, it in items.items():
+            t = texts.get(rid, "")
+            check("%s %s: no New, Changed or Unchanged label" % (label, it["docNo"]),
+                  not re.search(r"\b(New|Changed)\b", t) and "Unchanged since last review" not in t, t[:200])
+
+
+def test_history_since_at_least():
+    """An item logged before this shipped, held over the prior run, shows `since at least <date> ·
+    N+ days` from its prior review date. Its start is a floor, so hist.atLeast is set. It is never
+    New or Changed just because the history fields are missing."""
+    for plugin in ("procore", "netsuite"):
+        label = "history since-at-least %s" % plugin
+        items = {
+            "7701": _hist_item(plugin, "7701", "#OLD-FLG", "flagged",
+                               reviewedOn=_HIST_PRIOR, lastSeenPending=_HIST_PRIOR),
+            "7702": _hist_item(plugin, "7702", "#OLD-CLR", "clear",
+                               reviewedOn=_HIST_PRIOR, lastSeenPending=_HIST_PRIOR),
+        }
+        r, html = _hist_publish(plugin, items)
+        check("%s: publish runs" % label, r.returncode == 0, (r.stderr or r.stdout)[-200:])
+        if r.returncode != 0:
+            continue
+        by = {i["doc"]: i for i in _hist_blob(html).get("items", [])}
+        _hist_check_hist("%s #OLD-FLG" % label, by.get("#OLD-FLG"),
+                         {"since": True, "atleast": True})
+        secs = _hist_render(html)
+        if secs is None:
+            continue
+        texts = _hist_row_texts(secs)
+        _hist_check_row("%s #OLD-FLG" % label, texts.get("7701"),
+                        {"since": ("Flagged", _HIST_PRIOR, "7"), "atleast": True})
+        _hist_check_row("%s #OLD-CLR" % label, texts.get("7702"), {"unchanged": None})
+
+
+def test_history_day_count_month_boundary():
+    """N counts calendar days across a month end. A since date of 28 Nov reads 5 days on 3 Dec, and
+    30 Nov reads 3 days, at 01:00 and at 22:00 on the same day alike. A rounding or a day-of-month
+    subtraction fails here."""
+    for plugin in ("procore", "netsuite"):
+        label = "history day count %s" % plugin
+        items = {
+            "7901": _hist_item(plugin, "7901", "#BND-A", "flagged", prevVerdict="flagged",
+                               prevAmount=1000, lastSeenPending=_HIST_PRIOR, verdictSince="2026-11-28",
+                               changed=[]),
+            "7902": _hist_item(plugin, "7902", "#BND-B", "flagged", prevVerdict="flagged",
+                               prevAmount=1000, lastSeenPending=_HIST_PRIOR, verdictSince="2026-11-30",
+                               changed=[]),
+        }
+        r, html = _hist_publish(plugin, items)
+        check("%s: publish runs" % label, r.returncode == 0, (r.stderr or r.stdout)[-200:])
+        if r.returncode != 0:
+            continue
+        for hour in (1, 22):
+            secs = _hist_render(html, now=(2026, 12, 3, hour))
+            if secs is None:
+                continue
+            texts = _hist_row_texts(secs)
+            tag = "%s at %02d:00" % (label, hour)
+            _hist_check_row("%s #BND-A" % tag, texts.get("7901"),
+                            {"since": ("Flagged", "2026-11-28", "5"), "unchanged": False})
+            _hist_check_row("%s #BND-B" % tag, texts.get("7902"),
+                            {"since": ("Flagged", "2026-11-30", "3"), "unchanged": False})
+
+
+def test_history_queue_sizes():
+    """An empty queue renders with no row and no label. A full queue (62 held waiting items) shows
+    the same since label on every row, so no row is dropped or left unlabelled."""
+    for plugin in ("procore", "netsuite"):
+        label = "history queue %s" % plugin
+        r, html = _hist_publish(plugin, {})
+        check("%s: an empty queue publishes" % label, r.returncode == 0, (r.stderr or r.stdout)[-200:])
+        if r.returncode == 0:
+            secs = _hist_render(html)
+            if secs is not None:
+                check("%s: an empty queue has no row and no label" % label,
+                      _hist_row_texts(secs) == {}, sorted(_hist_row_texts(secs)))
+        items = {}
+        for n in range(62):
+            rid = str(7800 + n)
+            items[rid] = _hist_item(plugin, rid, "#FULL-%03d" % n, "flagged", prevVerdict="flagged",
+                                    prevAmount=1000, lastSeenPending=_HIST_PRIOR, verdictSince="2026-11-20",
+                                    changed=[])
+        r, html = _hist_publish(plugin, items)
+        check("%s: a full queue publishes" % label, r.returncode == 0, (r.stderr or r.stdout)[-200:])
+        if r.returncode != 0:
+            continue
+        secs = _hist_render(html)
+        if secs is None:
+            continue
+        texts = _hist_row_texts(secs)
+        check("%s: all 62 rows render" % label, len(texts) == 62, len(texts))
+        for n in range(62):
+            rid = str(7800 + n)
+            _hist_check_row("%s #FULL-%03d" % (label, n), texts.get(rid),
+                            {"since": ("Flagged", "2026-11-20", "13"), "unchanged": False})
+
+
+def test_history_published_keys():
+    """Publish keeps `hist` and `cause` on a skipped row (SKIPPED_KEYS names both), and the skipped
+    row's `cause` is the log's skipCause. Publish needs no clock: no day count is written."""
+    mod = _load_publish(PC, "hist_keys")
+    check("history keys: SKIPPED_KEYS names hist and cause",
+          "hist" in mod.SKIPPED_KEYS and "cause" in mod.SKIPPED_KEYS, mod.SKIPPED_KEYS)
+    r, html = _hist_publish("procore", {
+        "7113": _hist_item("procore", "7113", "#SKIP-HELD", "skipped", skipCause="no-support",
+                           prevVerdict="skipped", prevAmount=1000, lastSeenPending=_HIST_PRIOR,
+                           verdictSince="2026-11-30", changed=[])})
+    check("history keys: publish runs", r.returncode == 0, (r.stderr or r.stdout)[-200:])
+    if r.returncode != 0:
+        return
+    it = {i["doc"]: i for i in _hist_blob(html).get("items", [])}.get("#SKIP-HELD", {})
+    check("history keys: the skipped row carries hist", isinstance(it.get("hist"), dict), sorted(it))
+    check("history keys: the skipped row carries its cause", it.get("cause") == "no-support",
+          it.get("cause"))
+
+
+def _hist_group_check(name, t, groups, expand=()):
+    """Procore's skipped groups in one section's text. `groups`: (cause label, count, item docs).
+    Each label appears once, carries its count, and holds its own items. `expand`: (text, label)
+    pairs that must sit under that label, so a Read or Carried list stays reachable in its group."""
+    found = sorted((t.find(lab), lab) for lab, _n, _d in groups if t.find(lab) >= 0)
+
+    def under(p):
+        before = [lab for q, lab in found if 0 <= q < p]
+        return before[-1] if before else None
+
+    for lab, n, docs in groups:
+        check("%s: one row for %s" % (name, lab), t.count(lab) == 1, t.count(lab))
+        pos = t.find(lab)
+        if pos < 0:
+            continue
+        starts = [t.find(d) for d in docs if t.find(d) > pos]
+        header = t[pos + len(lab):min(starts) if starts else len(t)]
+        check("%s: %s carries its count %d" % (name, lab, n),
+              re.search(r"(?<![\d,.])%d(?![\d,])" % n, header) is not None, header[:80])
+        for d in docs:
+            check("%s: %s sits under %s" % (name, d, lab), under(t.find(d)) == lab,
+                  under(t.find(d)))
+    for text, lab in expand:
+        check("%s: %s stays reachable under %s" % (name, text, lab),
+              under(t.find(text)) == lab, under(t.find(text)))
+
+
+def test_history_skip_groups():
+    """Procore's skipped items group by cause: one row per reason with its count, the items inside,
+    and each item's Read and Carried forward lists still reachable inside its group. A skipped item
+    with no skipCause key falls in Other and is never dropped."""
+    r, html = _hist_publish("procore", {
+        "7301": _hist_item("procore", "7301", "#SK-A1", "skipped", skipCause="cost-blank",
+                           supportRead=["Read-one.pdf"], supportCarried=["Carried-two.pdf"]),
+        "7302": _hist_item("procore", "7302", "#SK-A2", "skipped", skipCause="cost-blank"),
+        "7303": _hist_item("procore", "7303", "#SK-B1", "skipped", skipCause="no-support"),
+        "7304": _hist_item("procore", "7304", "#SK-C1", "skipped", skipCause="other"),
+        "7305": _hist_item("procore", "7305", "#SK-N1", "skipped"),
+    })
+    check("skip groups: publish runs", r.returncode == 0, (r.stderr or r.stdout)[-200:])
+    if r.returncode != 0:
+        return
+    secs = _hist_render(html)
+    if secs is None:
+        return
+    t = _hist_text(secs.get("skipwrap", ""))
+    _hist_group_check("skip groups", t, [
+        ("Accepted cost is blank in Procore", 2, ["#SK-A1", "#SK-A2"]),
+        ("No support attached", 1, ["#SK-B1"]),
+        ("Other", 2, ["#SK-C1", "#SK-N1"]),
+    ], expand=[("Read-one.pdf", "Accepted cost is blank in Procore"),
+               ("Carried-two.pdf", "Accepted cost is blank in Procore")])
+
+
+def test_history_skip_groups_queue_sizes():
+    """Procore's skipped groups at the two sizes: an empty skipped set shows no cause group, and a
+    full set (62 items across all nine causes) shows each cause once with its own count and every
+    item under its cause."""
+    r, html = _hist_publish("procore", {})
+    check("skip groups empty: publish runs", r.returncode == 0, (r.stderr or r.stdout)[-200:])
+    if r.returncode == 0:
+        secs = _hist_render(html)
+        if secs is not None:
+            t = _hist_text(secs.get("skipwrap", ""))
+            check("skip groups empty: no cause group shows",
+                  not any(lab in t for _c, lab in _HIST_CAUSES), t[:200])
+    # Every other "other" item has no skipCause key at all: it must still land in Other.
+    items, groups = {}, {c: (lab, []) for c, lab in _HIST_CAUSES}
+    keys = [c for c, _lab in _HIST_CAUSES]
+    for n in range(62):
+        rid, cause, doc = str(7600 + n), keys[n % len(keys)], "#FS-%03d" % n
+        kw = {} if (cause == "other" and n % 2) else {"skipCause": cause}
+        items[rid] = _hist_item("procore", rid, doc, "skipped", **kw)
+        groups[cause][1].append(doc)
+    r, html = _hist_publish("procore", items)
+    check("skip groups full: publish runs", r.returncode == 0, (r.stderr or r.stdout)[-200:])
+    if r.returncode != 0:
+        return
+    secs = _hist_render(html)
+    if secs is None:
+        return
+    t = _hist_text(secs.get("skipwrap", ""))
+    _hist_group_check("skip groups full", t, [
+        (lab, len(docs), docs) for c, (lab, docs) in groups.items() if docs])
+
+
+def test_history_adds_no_control():
+    """No response or decision control is added (D91): the rendered controls match a page without
+    the history fields. A marks key and a view key keep their names (D38, D39), and the default sort
+    stays newest (D40). The labels themselves must show, so the case is red until they do."""
+    for plugin in ("procore", "netsuite"):
+        label = "history no-control %s" % plugin
+        r1, with_html = _hist_publish(plugin, _hist_rules_items(plugin))
+        r2, without_html = _hist_publish(plugin, _hist_rules_items(plugin, with_history=False))
+        check("%s: both pages publish" % label, r1.returncode == 0 and r2.returncode == 0,
+              (r1.stderr + r2.stderr)[-200:])
+        if r1.returncode != 0 or r2.returncode != 0:
+            continue
+        s1 = _hist_render(with_html)
+        s2 = _hist_render(without_html)
+        if s1 is None or s2 is None:
+            continue
+        texts = _hist_row_texts(s1)
+        check("%s: the labelled page shows labels" % label,
+              any("since" in t or "Unchanged since last review" in t or re.search(r"\bNew\b", t)
+                  for t in texts.values()), sorted(texts)[:5])
+        check("%s: the same controls as a page without history" % label,
+              _hist_controls(s1) == _hist_controls(s2), (_hist_controls(s1), _hist_controls(s2)))
+    pc = _asset(PC, "dashboard.js")
+    ns = _asset(NS, "dashboard.js")
+    check("history keys: the Procore marks key and view key keep their names",
+          "pc_marks_v1" in pc and 'VKEY="pc_view_v3"' in pc, "")
+    check("history keys: the NetSuite marks key and view key keep their names",
+          "ns_marks_v1" in ns and 'VKEY="ns_view_v2"' in ns, "")
+    check("history keys: the default sort stays newest on both",
+          'DEFV={sort:"newest"' in pc and 'DEFV={sort:"newest"' in ns, "")
+
+
+# ------------------------------------ 31. the stamp that marks a publish (item-history-labels)
+_STAMP_PLUGINS = (("procore", PC, _HIST_PC_STEM), ("netsuite", NS, _HIST_NS_STEM))
+
+
+def _stamp_log(plugin, size):
+    """The log a stamp case publishes: the shipped empty log, or the full-size 62-item one."""
+    if size == "empty":
+        return json.loads(json.dumps(_EMPTY_PROCORE if plugin == "procore" else _EMPTY_NETSUITE))
+    return _big_procore_log() if plugin == "procore" else _big_netsuite_log()
+
+
+def _log_bytes(d, stem):
+    with open(os.path.join(d, stem), "rb") as f:
+        return f.read()
+
+
+def test_stamp_on_publish():
+    """A successful publish sets lastPublishedRunTime to lastRunTime, on both dashboards, at an empty
+    and a full-size queue. The next run reads the stamp to learn whether the baseline it finds was
+    shown. Red on the pre-fix head, which wrote no stamp."""
+    for plugin, root, stem in _STAMP_PLUGINS:
+        for size in ("empty", "full"):
+            label = "stamp %s %s" % (plugin, size)
+            log = _stamp_log(plugin, size)
+            seen = {}
+
+            def peek(d, seen=seen, stem=stem):
+                seen["after"] = json.loads(_log_bytes(d, stem))
+            r, _html = _publish_page(root, stem, log, peek=peek)
+            check("%s: publish runs" % label, r.returncode == 0, (r.stderr or r.stdout)[-200:])
+            if r.returncode != 0:
+                continue
+            check("%s: lastPublishedRunTime is lastRunTime" % label,
+                  seen["after"].get("lastPublishedRunTime") == log["lastRunTime"],
+                  seen["after"].get("lastPublishedRunTime"))
+
+
+def test_stamp_not_rewritten_when_equal():
+    """A log whose stamp already equals lastRunTime is not written again: the bytes on disk after the
+    run are the bytes it started with. Control on the pre-fix head, which never wrote a stamp. The
+    mutant that writes anyway, with the equal test removed, reds it."""
+    for plugin, root, stem in _STAMP_PLUGINS:
+        label = "stamp equal %s" % plugin
+        log = _stamp_log(plugin, "empty")
+        log["lastPublishedRunTime"] = log["lastRunTime"]
+        seen = {}
+
+        def prep(d, seen=seen, stem=stem):
+            seen["before"] = _log_bytes(d, stem)
+
+        def peek(d, seen=seen, stem=stem):
+            seen["after"] = _log_bytes(d, stem)
+        r, html = _publish_page(root, stem, log, prep=prep, peek=peek)
+        check("%s: publish runs" % label, r.returncode == 0 and html != "", (r.stderr or r.stdout)[-200:])
+        if r.returncode != 0 or html == "":
+            continue
+        check("%s: the log bytes are unchanged" % label, seen["before"] == seen["after"],
+              "%d bytes before, %d after" % (len(seen["before"]), len(seen["after"])))
+
+
+def test_stamp_abort_writes_nothing():
+    """A run that aborts before its page is written leaves no stamp: it stops on the unknown verdict,
+    writes no page, and the log's bytes are unchanged. A stamp taken early would make the next run
+    read a baseline as shown when it never was. Control on the pre-fix head. The mutant that stamps
+    at the top of main reds the byte check."""
+    for plugin, root, stem in _STAMP_PLUGINS:
+        label = "stamp abort %s" % plugin
+        log = _stamp_log(plugin, "empty")
+        log["items"] = {"7999": _hist_item(plugin, "7999", "#BAD-VERDICT", "bogus")}
+        seen = {}
+
+        def prep(d, seen=seen, stem=stem):
+            seen["before"] = _log_bytes(d, stem)
+
+        def peek(d, seen=seen, stem=stem):
+            seen["after"] = _log_bytes(d, stem)
+        r, html = _publish_page(root, stem, log, prep=prep, peek=peek)
+        check("%s: the run stops on the unknown verdict" % label,
+              r.returncode != 0 and "ABORT: unknown verdict" in (r.stderr or ""),
+              (r.stderr or r.stdout)[-200:])
+        check("%s: no page is written" % label, html == "", "%d characters written" % len(html))
+        check("%s: the log bytes are unchanged" % label, seen["before"] == seen["after"],
+              "%d bytes before, %d after" % (len(seen["before"]), len(seen["after"])))
+
+
+def test_stamp_write_refused():
+    """A log that refuses the stamp write still publishes: exit 0, a page on disk, and a stderr note
+    that the publish was not recorded. Scope first: the log must refuse the write, or the case proves
+    nothing. A root account, or a filesystem that ignores the read-only flag, lets the write through."""
+    for plugin, root, stem in _STAMP_PLUGINS:
+        label = "stamp refused %s" % plugin
+        seen = {}
+
+        def prep(d, seen=seen, stem=stem):
+            p = os.path.join(d, stem)
+            os.chmod(p, stat.S_IREAD)
+            try:
+                with open(p, "a", encoding="utf-8"):
+                    pass
+                seen["refused"] = False
+            except OSError:
+                seen["refused"] = True
+        r, html = _publish_page(root, stem, _stamp_log(plugin, "full"), prep=prep)
+        check("%s: the log refuses a write" % label, seen.get("refused") is True, seen)
+        if seen.get("refused") is not True:
+            continue
+        check("%s: publish still exits 0" % label, r.returncode == 0, (r.stderr or r.stdout)[-200:])
+        check("%s: the page is written" % label, html != "", "no index.html")
+        check("%s: stderr notes that the publish was not recorded" % label,
+              "note: publish not recorded in the log" in (r.stderr or ""), (r.stderr or "")[-200:])
+
+
+# ------------------------------- 32. the last verdict goes through the same demotion (item-history-labels)
+# A custom-tool map that leaves the "Other" subtype out, so an icr row with that subtype is unmapped.
+_HIST_UNMAPPED_CFG = {"company": "0", "customTools": {"Mapped": {"toolId": "9", "costFields": {}}}}
+# (case, raw verdict, item fields, verdict published, (hist k, hist was) the row must read).
+_DEMOTE_CASES = (
+    ("unmapped subtype, clear both runs", "clear",
+     {"kind": "icr", "subtype": "Other", "prevVerdict": "clear"}, "skipped", ("same", None)),
+    ("cco with no wfId, flagged both runs", "flagged",
+     {"kind": "cco", "prevVerdict": "flagged"}, "ungated", ("same", None)),
+    ("com with no wfType, flagged both runs", "flagged",
+     {"kind": "com", "prevVerdict": "flagged"}, "ungated", ("same", None)),
+    ("vendor-tied on a com row, both runs", "vendor-tied",
+     {"kind": "com", "wfType": "PurchaseOrderContract", "prevVerdict": "vendor-tied"},
+     "skipped", ("same", None)),
+    ("raw clear to raw tied, both demoted", "tied",
+     {"kind": "icr", "subtype": "Other", "prevVerdict": "clear", "changed": ["verdict"]},
+     "skipped", ("same", None)),
+    ("control: unmapped, prev flagged, raw clear", "clear",
+     {"kind": "icr", "subtype": "Other", "prevVerdict": "flagged"}, "skipped", ("chg", "was Flagged")),
+)
+
+
+def test_history_demoted_prev():
+    """The last review's verdict goes through the same demotion as this run's, so a row demoted on
+    every run never reads Changed. Each case is one row. Its published verdict is checked first, then
+    its hist. The control keeps a real change visible: an unmapped row whose last review was flagged
+    still reads Changed, was Flagged. Red on the pre-fix head, which compared the raw last verdict."""
+    items, want = {}, {}
+    for n, (name, raw, fields, pub, exp) in enumerate(_DEMOTE_CASES):
+        rid, doc = str(7700 + n), "#DEM-%d" % n
+        kw = dict(fields)
+        kw.setdefault("lastSeenPending", _HIST_PRIOR)  # held at the prior review, so not New
+        items[rid] = _hist_item("procore", rid, doc, raw, **kw)
+        want[doc] = (name, pub, exp)
+    r, html = _hist_publish("procore", items, config=_HIST_UNMAPPED_CFG)
+    check("demoted prev: publish runs", r.returncode == 0, (r.stderr or r.stdout)[-200:])
+    if r.returncode != 0:
+        return
+    by = {i["doc"]: i for i in _hist_blob(html).get("items", [])}
+    for doc, (name, pub, exp) in want.items():
+        it = by.get(doc)
+        check("demoted prev %s: the row publishes as %s" % (name, pub),
+              it is not None and it.get("verdict") == pub, (it or {}).get("verdict"))
+        if it is None or it.get("verdict") != pub:
+            continue
+        h = it.get("hist") or {}
+        check("demoted prev %s: hist reads %s" % (name, " ".join(x for x in exp if x)),
+              (h.get("k"), h.get("was")) == exp, (h.get("k"), h.get("was")))
+
+
+# NetSuite: (case, raw verdict, item fields, verdict published, (hist k, hist was) or None for a verdict-only case).
+_NS_HOPEN_CASES = (
+    ("history-open with no poWarning publishes as flagged", "history-open",
+     {"poWarning": ""}, "flagged", None),
+    ("prev history-open, no warning, reads same", "history-open",
+     {"poWarning": "", "prevVerdict": "history-open"}, "flagged", ("same", None)),
+    ("prev clear, no warning, stays chg was Clear", "history-open",
+     {"poWarning": "", "prevVerdict": "clear"}, "flagged", ("chg", "was Clear")),
+    ("prev history-open, raw clear keeps was History open", "clear",
+     {"prevVerdict": "history-open"}, "clear", ("chg", "was History open")),
+)
+
+
+def test_history_netsuite_history_open():
+    """NetSuite's history-open with no ask-AP warning publishes as flagged. Its last review is read by
+    the rule: a history-open last review that this run demoted reads same, a clear one reads Changed,
+    was Clear, and a different last verdict stays as the log has it, was History open. Red on the
+    pre-fix head, where a demoted last review read Changed, was History open."""
+    items, want = {}, {}
+    for n, (name, raw, fields, pub, exp) in enumerate(_NS_HOPEN_CASES):
+        rid, doc = str(7750 + n), "#NSH-%d" % n
+        kw = dict(fields)
+        kw.setdefault("lastSeenPending", _HIST_PRIOR)  # held at the prior review, so not New
+        items[rid] = _hist_item("netsuite", rid, doc, raw, **kw)
+        want[doc] = (name, pub, exp)
+    r, html = _hist_publish("netsuite", items)
+    check("history-open: publish runs", r.returncode == 0, (r.stderr or r.stdout)[-200:])
+    if r.returncode != 0:
+        return
+    by = {i["doc"]: i for i in _hist_blob(html).get("items", [])}
+    for doc, (name, pub, exp) in want.items():
+        it = by.get(doc)
+        check("history-open %s: the row publishes as %s" % (name, pub),
+              it is not None and it.get("verdict") == pub, (it or {}).get("verdict"))
+        if it is None or it.get("verdict") != pub or exp is None:
+            continue
+        h = it.get("hist") or {}
+        check("history-open %s: hist reads %s" % (name, " ".join(x for x in exp if x)),
+              (h.get("k"), h.get("was")) == exp, (h.get("k"), h.get("was")))
+
+
+# ------------------------------------------ 33-34. the wording of two dashboard lines (item-history-labels)
+def test_first_review_line():
+    """The footer's first-run line says exactly "First review: labels start with the next run." on
+    both dashboards. Scope first: the footer must render and say Reviewed."""
+    line = "First review: labels start with the next run."
+    for plugin in ("procore", "netsuite"):
+        for state, items in (("rows", _hist_rules_items(plugin)), ("empty queue", {})):
+            label = "first review line %s %s" % (plugin, state)
+            r, html = _hist_publish(plugin, items, prior=False)
+            check("%s: publish runs" % label, r.returncode == 0, (r.stderr or r.stdout)[-200:])
+            if r.returncode != 0:
+                continue
+            secs = _hist_render(html)
+            if secs is None:
+                continue
+            foot = _hist_text(secs.get("freshtext", ""))
+            check("%s: the footer renders" % label, "Reviewed" in foot, foot[:200])
+            if "Reviewed" not in foot:
+                continue
+            check("%s: the footer says the first-run line exactly" % label, line in foot, foot[:200])
+
+
+def test_skip_lead_line():
+    """Procore's skipped section leads with a line that ends "Grouped by cause." and no longer tells the
+    reader to open a cause. Scope first: the section must hold its heading."""
+    r, html = _hist_publish("procore", {"7650": _hist_item("procore", "7650", "#LEAD-SK", "skipped",
+                                                           skipCause="cost-blank")})
+    check("skip lead: publish runs", r.returncode == 0, (r.stderr or r.stdout)[-200:])
+    if r.returncode != 0:
+        return
+    secs = _hist_render(html)
+    if secs is None:
+        return
+    sk = secs.get("skipwrap", "")
+    check("skip lead: the section has its heading", "Not ready for review" in _hist_text(sk),
+          _hist_text(sk)[:120])
+    m = re.search(r'<p class="seclead">(.*?)</p>', sk, re.S)
+    lead = _hist_text(m.group(1)) if m else ""
+    check("skip lead: the lead ends 'Grouped by cause.' with no 'open a cause' clause",
+          lead.endswith("Grouped by cause.") and "open a cause" not in lead, lead[-120:])
+
+
 def main():
     print("Skill code checks\n")
     if shutil.which("node"):
@@ -3251,7 +4927,16 @@ def main():
     if shutil.which("node"):
         test_stripped_js_parses()
     test_render_fits_one_read()
-    test_template_version()
+    test_each_shipped_script_has_one_section()
+    test_lone_script_publishes()
+    test_lone_script_ignores_stale_siblings()
+    test_generated_section_is_current()
+    test_validate_asset_note_skips_build_inputs()
+    test_build_keeps_strings_and_refuses_unsafe_sources()
+    test_unclosed_script_or_style_refuses()
+    test_shipped_script_fits_one_read()
+    test_step0_copies_one_file()
+    test_generated_section_holds_no_shared_marker()
     test_netsuite_published_page_is_stripped()
     test_netsuite_blank_id_no_link()
     test_step0_write_states()
@@ -3270,7 +4955,35 @@ def main():
     test_temp_run_folder_sweep()
     test_shell_needs_dashboard_js()
     test_default_publish_inlines_shell()
+    test_default_publish_creates_no_script()
     test_pinned_shell_publishes_cdn_tags()
+    test_history_published_keys()
+    test_stamp_on_publish()
+    test_stamp_not_rewritten_when_equal()
+    test_stamp_abort_writes_nothing()
+    test_stamp_write_refused()
+    test_history_demoted_prev()
+    test_history_netsuite_history_open()
+    if shutil.which("node"):
+        test_first_review_line()
+        test_skip_lead_line()
+        test_history_labels()
+        test_history_first_run()
+        test_history_old_log_control()
+        test_history_since_at_least()
+        test_history_day_count_month_boundary()
+        test_history_queue_sizes()
+        test_history_skip_groups()
+        test_history_skip_groups_queue_sizes()
+        test_history_adds_no_control()
+    if shutil.which("node"):
+        test_cdn_page_inline_scripts_run()
+        test_cdn_script_created_by_code()
+        test_cdn_script_error_shows_cdn_banner()
+        test_cdn_script_unreported_shows_cdn_banner()
+        test_guard_waits_for_loader()
+    else:
+        print("  SKIP  node not on PATH - the CDN script cases (35-37) not run")
     print()
     if failures:
         print("FAILED: " + "; ".join(failures))

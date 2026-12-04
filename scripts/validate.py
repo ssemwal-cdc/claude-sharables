@@ -16,6 +16,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from version_tails import plugin_tail_problems, readme_row_problems
+import build_page
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MARKETPLACE = os.path.join(REPO, ".claude-plugin", "marketplace.json")
@@ -232,9 +233,12 @@ for name, src in registered.items():
 
         assets = os.path.join(skills_dir, skill, "assets")
         if os.path.isdir(assets):
+            # The build inputs reach the page through the publish script, not through SKILL.md,
+            # so build_page.py's own input list is the one source for what to skip here.
+            build_inputs = {build_page.TEMPLATE, build_page.CSS, build_page.JS}
             for a in sorted(os.listdir(assets)):
                 rel = f"skills/{skill}/assets/{a}"
-                if rel not in text:
+                if rel not in text and a not in build_inputs:
                     notes.append(f"[{name}/{skill}] asset {a} is never referenced in SKILL.md")
 
         # A bare relative asset path (no ${CLAUDE_PLUGIN_ROOT}) breaks once installed,

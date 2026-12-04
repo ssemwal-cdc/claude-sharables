@@ -20,7 +20,9 @@ REVIEW.items.forEach(function(i){
 // Never rename or reuse that key: an old browser still holds real decisions under it.
 // D38, never rename a marks key; retired by review-only-mode.
 
-var showSkipped=false;
+// The skipped groups the reader has opened, by cause key. render() rebuilds #skipwrap on every
+// filter change, so the open state has to live here and be put back each time.
+var skipOpen={};
 
 // ---- view state: sort / filter / search, persisted ---------------------------
 // v3 because the default sort changed from oldest to newest. A stored v2 view would
@@ -43,7 +45,6 @@ function setView(k,v){
   view[k]=v;
   // campus is the outer axis; buildings belong to one campus
   if(k==="campus")view.bldg="all";
-  if(k==="q"&&v)showSkipped=true;
   saveView(); render();
   if(k==="q"){var e=document.getElementById("fQ"); if(e){e.focus(); e.setSelectionRange(e.value.length,e.value.length)}}
 }
@@ -156,6 +157,42 @@ function ageText(){var m=ageOfRun();if(m==null)return "";
   if(m<2)return "just now"; if(m<60)return m+" minutes ago";
   var h=Math.round(m/60); if(h<24)return h+" hour"+(h>1?"s":"")+" ago";
   var d=Math.round(h/24); return d+" day"+(d>1?"s":"")+" ago";}
+//__SHARED:dash-history__
+// History labels. publish_dashboard.py writes `hist` {k, was, since, atLeast} on each row, and
+// `firstRun` on the payload when the log has no prior run. This page only draws them. The day
+// count is the one figure computed here, because it needs today's date and publish has no clock.
+var HIST_MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+function histDate(iso){var p=String(iso||"").split("-");
+  return p.length===3&&HIST_MONTHS[+p[1]-1]?HIST_MONTHS[+p[1]-1]+" "+(+p[2]):""}
+// Calendar days between two dates, each taken as a date with no time. Subtracting two UTC
+// midnights is exact across a month end and a clock change, where a floor of milliseconds is not.
+function histDays(iso){var p=String(iso||"").split("-");if(p.length!==3)return null;
+  var t=new Date();
+  return Math.max(0,Math.round((Date.UTC(t.getFullYear(),t.getMonth(),t.getDate())-Date.UTC(+p[0],+p[1]-1,+p[2]))/86400000))}
+// "since <date> · N days", beside the verdict label. atLeast: the start is only a floor.
+function histSince(it,col){
+  var h=it.hist, d=h&&h.since?histDate(h.since):"", n=d?histDays(h.since):null;
+  if(n==null)return "";
+  return '<span class="since" style="color:'+col+'"> since '+(h.atLeast?'at least ':'')+d+' · <b>'+n+(h.atLeast?'+':'')+
+    (n===1&&!h.atLeast?' day':' days')+'</b></span>';
+}
+// The change slot: New, Changed with what changed, or Unchanged. A row that shows `since` hides
+// Unchanged, because the day count already says nothing changed.
+function histChange(it,sinceShown){
+  var h=it.hist;
+  if(!h)return "";
+  if(h.k==="new")return '<span class="hl new">New</span>';
+  if(h.k==="chg")return '<span class="hl chg">Changed</span>'+(h.was?' '+esc(h.was):'');
+  return sinceShown?"":'<span class="hl same">Unchanged since last review</span>';
+}
+// The end of the freshness line, over the rows the filter leaves in view.
+function histTail(items){
+  if(REVIEW.firstRun)return "First review: labels start with the next run.";
+  var n=0,c=0;
+  items.forEach(function(i){if(i.hist){if(i.hist.k==="new")n++;else if(i.hist.k==="chg")c++}});
+  return (n||c)?n+" new, "+c+" changed since last review":"Nothing new or changed since last review";
+}
+//__END_SHARED:dash-history__
 //__SHARED:dash-nav__
 function nav(a){
   // The widget host exposes openLink as a bare global; target=_blank is unreliable in a sandboxed
@@ -193,7 +230,7 @@ function freshTick(){
   var stale=isStale();
   var ft=document.getElementById("freshtext");
   ft.className="fresh"+(stale?" stale":"");
-  ft.innerHTML='Reviewed '+ageText()+' \u00b7 '+esc(REVIEW.lastRun)+(stale?STALE_NOTE:'');
+  ft.innerHTML='Reviewed '+ageText()+' \u00b7 '+esc(REVIEW.lastRun)+(window.__histTail?' · '+esc(window.__histTail):'')+(stale?STALE_NOTE:'');
   var conn=document.getElementById("conn");
   conn.textContent=stale?"Snapshot \u00b7 "+ageText():"Snapshot \u00b7 fresh";
   conn.style.background=stale?"var(--bad-bg)":"var(--ok-bg)";
@@ -237,6 +274,10 @@ function render(){
 
   var vReady=applyView(ready), vTied=applyView(tied), vVtied=applyView(vtied), vUngated=applyView(ungated), vSkipped=applyView(skipped);
   var shown=vReady.length+vTied.length+vVtied.length+vUngated.length+vSkipped.length, hidden=all.length-shown;
+  // The history tail counts what the filter leaves in view, so it is set after the filter and the
+  // freshness line is drawn once more with it.
+  window.__histTail=histTail(vReady.concat(vTied,vVtied,vUngated,vSkipped));
+  freshTick();
   function cnt(v,t){return ofTotal(v.length,t.length)}
 
   // The "Awaiting you" tile went with the freshness card: it restated the subtitle
@@ -287,10 +328,9 @@ function render(){
     : "";
 
   document.getElementById("skipwrap").innerHTML = (vSkipped.length||!viewActive())
-    ? '<h2 class="tog" onclick="toggleSkipped()">'+(showSkipped?"▾":"▸")+' Not ready for review ('+cnt(vSkipped,skipped)+')</h2>'+
-      '<p class="seclead">Not approved, not rejected. These sit on your gate step with no cost value, no attachment, or both. Rejecting sends them back for the cost information the step asks for.'+
-      (showSkipped?'':' <a href="#" onclick="toggleSkipped();return false">Show them</a>')+'</p>'+
-      (showSkipped ? vSkipped.map(function(i){return itemRow(i)}).join("") : "")
+    ? '<h2>Not ready for review ('+cnt(vSkipped,skipped)+')</h2>'+
+      '<p class="seclead">Not approved, not rejected. These sit on your gate step with no cost value, no attachment, or both. Rejecting sends them back for the cost information the step asks for. Grouped by cause.</p>'+
+      skipGroups(vSkipped,skipped)
     : "";
   trimMores();
 }
@@ -315,7 +355,9 @@ function itemRow(it){
   else if(it.verdict==="tied"){vcls="vtied";vtxt="Ties out";vcol="var(--acc-fg)"}
   else if(it.verdict==="vendor-tied"){vcls="vvtied";vtxt="Vendor tied";vcol="var(--acc-fg)"}
   else{vcls="vclear";vtxt="Clear";vcol="var(--ok-fg)"}
-  var vlab='<span class="vlab" style="color:'+vcol+'">'+vtxt+'</span> · ';
+  // A row with no `hist` (a first run, or a log with no prior run) draws no history label.
+  var sn=it.hist?histSince(it,vcol):"", cl=it.hist?histChange(it,!!sn):"";
+  var vlab='<span class="vlab" style="color:'+vcol+'">'+vtxt+'</span>'+sn+' · '+(cl?cl+' · ':'');
 
   var h='<div class="'+cls+' '+vcls+'" id="row'+it.id+'">'+
    '<div class="rh">'+
@@ -348,11 +390,62 @@ function itemRow(it){
   return h+'</div>';
 }
 
+// Why a skipped item was skipped, in the words the skill's skipped outcomes use. An item with no
+// cause, or one this list does not know, falls in Other, and Other is always last.
+var SKIP_CAUSES=[["cost-blank","Accepted cost is blank in Procore"],
+  ["no-support","No support attached"],
+  ["support-unread","Support could not be read","Scanned, expired, unsupported, timed out, read failed, partly read or download needed"],
+  ["no-folder","Support not read: no folder connected"],
+  ["not-mapped","Cost field not mapped in setup"],
+  ["proposed-mismatch","Vendor Proposed does not match the proposal"],
+  ["not-added-up","Commitment could not be added up"],
+  ["check-not-run","A check could not run"],
+  ["other","Other"]];
+function skipCause(i){for(var k=0;k<SKIP_CAUSES.length;k++)if(SKIP_CAUSES[k][0]===i.cause)return SKIP_CAUSES[k][0];return "other"}
+// One line per skipped item. Its Read and Carried forward lists stay one click away under Show
+// detail, as they were on the old row.
+function skipLine(it,oneHead){
+  var sn=histSince(it,"var(--warn-fg)"), cl=histChange(it,!!sn);
+  var lab=(sn?'<span class="vlab" style="color:var(--warn-fg)">Skipped</span>'+sn+' · ':'')+(cl?cl+' · ':'');
+  var more=it.att||it.carried, url=recUrl(it);
+  return '<div class="si" id="row'+it.id+'"><div class="rh"><span class="doc">'+esc(it.type)+' · '+esc(it.doc)+'</span>'+
+    '<span class="amt">'+money(it.amt)+'</span></div>'+
+    '<p class="ven">'+lab+esc(it.projLabel)+' · '+esc(it.vendor)+
+    (more?' · <a href="#" onclick="tog(\''+it.id+'\',this);return false">Show detail</a>':'')+
+    (url?' · <a href="'+url+'" target="_blank" rel="noopener" onclick="return nav(this)">Open in Procore</a>':'')+'</p>'+
+    (oneHead?'':'<p class="note">'+esc(it.head)+'</p>')+
+    (more?'<p class="det" id="det'+it.id+'">'+
+      (it.att?'<span class="att">Read: '+esc(it.att)+'</span>':'')+(it.att&&it.carried?'<br>':'')+
+      (it.carried?'<span class="att">Carried forward, not re-read: '+esc(it.carried)+'</span>':'')+'</p>':'')+'</div>';
+}
+// Skipped items, one group per cause, largest first and Other last. `all` is the unfiltered
+// skipped set, so a group's count reads "9 of 13" under a filter, like the tiles.
+function skipGroups(list,all){
+  var groups=SKIP_CAUSES.map(function(c,ix){
+    return{key:c[0],label:c[1],tip:c[2],ix:ix,
+      items:list.filter(function(i){return skipCause(i)===c[0]}),
+      total:all.filter(function(i){return skipCause(i)===c[0]}).length}
+  }).filter(function(g){return g.items.length});
+  groups.sort(function(a,b){
+    if(a.key==="other"||b.key==="other")return a.key==="other"?1:-1;
+    return b.items.length-a.items.length||a.ix-b.ix});
+  return '<div class="sg" id="skip-groups">'+groups.map(function(g){
+    var nn=g.items.filter(function(i){return i.hist&&i.hist.k==="new"}).length;
+    // One head for the whole group when every item has the same one, so it is said once.
+    var heads={};g.items.forEach(function(i){heads[i.head]=1});
+    var hk=Object.keys(heads), one=hk.length===1&&hk[0]&&g.key!=="other";
+    return '<details'+(skipOpen[g.key]||view.q?' open':'')+' id="g-'+g.key+'" ontoggle="skTog(\''+g.key+'\',this.open)">'+
+      '<summary><span'+(g.tip?' title="'+esc(g.tip)+'"':'')+'>'+esc(g.label)+'</span>'+(nn?' <span class="hl new">'+nn+' new</span>':'')+
+      '<span class="n">'+ofTotal(g.items.length,g.total)+'</span></summary>'+
+      (one?'<p class="si note">'+esc(hk[0])+'</p>':'')+
+      g.items.map(function(i){return skipLine(i,one)}).join("")+'</details>';
+  }).join("")+'</div>';
+}
 function pwtog(id,btn){var t=document.getElementById("pw"+id);if(!t)return;
   var open=t.className.indexOf("open")>=0;
   t.className=open?"txt":"txt open";btn.textContent=open?"more":"less"}
 function tog(id,btn){var d=document.getElementById("det"+id);var open=d.style.display==="block";d.style.display=open?"none":"block";btn.textContent=open?"Show detail":"Hide detail"}
-function toggleSkipped(){showSkipped=!showSkipped;render()}
+function skTog(key,open){if(open)skipOpen[key]=1;else delete skipOpen[key]}
 // retired: see branch archive/actionable-retired, actionable-retired/procore-open-items-review/dashboard_template.cut.html, review-only-mode
 function fullDetail(id){var it=byId(id);
   say("Show me the full detail text for Procore item "+it.doc+" (id "+it.id+") exactly as it is written in the review log. Read-only: quote it and change nothing.")}

@@ -20,6 +20,9 @@ and for each one it:
   (F146, po cross-check run confirmed)
 - publishes a clear, history open or flagged verdict per item to a dashboard.
   The figures are visible without clicking into anything
+- labels each row New, Changed with what changed, or Unchanged since last
+  review. A flagged or history open row also says how many days that verdict
+  has held
 
 Purchase orders are reviewed. Execute mode was retired on 2026-09-18. Its
 prose and code live on branch `archive/actionable-retired`.
@@ -98,7 +101,7 @@ Say "run my approval check". Setup happens once, automatically:
    connector this step is skipped. The portlets are saved searches already
    scoped to whoever is signed in. So the queue is yours with no id to
    configure
-4. Copies its template and publish script into your workspace folder
+4. Copies its publish script into your workspace folder
 
 The connector check runs on every review, not just the first. Getting
 provisioned later therefore needs no reconfiguration. A connector that stops

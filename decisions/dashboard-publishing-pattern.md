@@ -7,27 +7,29 @@ date: 2026-09-15
 ---
 # Publish through the widget
 
-**Rule.** Ship a dashboard shell, its `dashboard.css` and `dashboard.js`, and a publish script as assets. Copy all of them into the workspace, and render the output through the widget.
+**Rule.** Each skill ships one publish script, `publish_dashboard.py`, with its dashboard page built into it. Copy that one file into the workspace, and render the output through the widget.
 
 **Outcome protected.** A reviewer gets a one-click dashboard from either plugin, built the same way.
 
 **Argument.**
 
-Both plugins carry a shell, its stylesheet and script, and a publish script under the skill assets folder.
+Each skill keeps a shell, its `dashboard.css` and `dashboard.js`, and the publish script under its assets folder. Edit the three source files, then run `python3 scripts/shared_blocks.py --sync`. Never edit the built section of the publish script.
 
-Step 0 copies all of them into a workspace state folder.
+`scripts/build_page.py`, the page build script, writes the built section of the publish script, marked `#__BUILT:page__`. The built section holds two pages. `PAGE_DEFAULT` has the stylesheet and script inline, and a normal run publishes it. `PAGE_CDN` keeps the pinned tags as CDN tags, and the `--cdn` flag publishes it.
+
+Owner ruling fb-1231-2, 2026-11-30 12:31 CST. The owner replied "approved" to "One-file publish script, with the template inside it, so nothing can drift."
+
+Step 0 copies only that one file into a workspace state folder. One file is never a mix of old and new parts. Older copies of `dashboard_template.html`, `dashboard.css` and `dashboard.js` stay where they are. Nothing reads or deletes them (D52, never delete the workspace folder).
 
 The output renders through the widget host and never to chat. See D16, render dashboards with show_widget.
 
 Match this shape when porting. If a new skill deviates, say so rather than normalising it quietly.
 
 **Evidence.**
-
-- The house-convention wording said the output is published to an artifact. That contradicted the widget decision, which is settled and later.
-- Corrected 2026-09-15 in the prose pass. Both plugins have rendered through the widget since 2026-08-12.
+- Both plugins have rendered through the widget since 2026-08-12.
 - The shell split into `dashboard.css` and `dashboard.js` was built 2026-11-11.
 
-**Checks.** `scripts/validate.py` fails a `SKILL.md` that names a missing `${CLAUDE_PLUGIN_ROOT}` path, and fails a bare relative asset path. An asset that no `SKILL.md` names is a note, not a failure.
+**Checks.** `scripts/validate.py` fails a `SKILL.md` that names a missing `${CLAUDE_PLUGIN_ROOT}` path, and fails a bare relative asset path. `shared_blocks.py --check`, which `validate.py` runs, fails a publish script whose `#__BUILT:page__` section is stale or cannot be built. An asset that no `SKILL.md` names is a note, not a failure.
 
 Kind: process
 Home: scripts/validate.py

@@ -27,7 +27,7 @@ plugins/_shared/ is invisible to validate.py (it skips names starting with "_") 
 not part of any plugin, so it never ships. Usage:
 
     python3 scripts/shared_blocks.py --check    # what validate.py runs
-    python3 scripts/shared_blocks.py --sync     # push canonical into every marked site
+    python3 scripts/shared_blocks.py --sync     # push canonical into every marked site, then build the pages
     python3 scripts/shared_blocks.py --pin <full sha>   # write the sha and sha384 into each template's CDN tags
 """
 import base64, hashlib, os, posixpath, re, subprocess, sys, urllib.parse
@@ -841,10 +841,63 @@ def pin_templates(sha, root=REPO):
     return count
 
 
+def _build_page_module():
+    """scripts/build_page.py, loaded by its path beside this file, so a copy of the repo checks
+    its own build."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "build_page", os.path.join(os.path.dirname(os.path.abspath(__file__)), "build_page.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def asset_dirs():
+    """Every plugins/*/skills/*/assets folder that holds a publish script."""
+    for entry in sorted(os.listdir(PLUGINS)):
+        skills = os.path.join(PLUGINS, entry, "skills")
+        if entry.startswith("_") or not os.path.isdir(skills):
+            continue
+        for skill in sorted(os.listdir(skills)):
+            d = os.path.join(skills, skill, "assets")
+            if os.path.isfile(os.path.join(d, "publish_dashboard.py")):
+                yield d
+
+
+def built_pages(sync=False):
+    """(problems, synced) for the page section each publish script carries between
+    `#__BUILT:page__` and `#__END_BUILT:page__`. The section is the page built from the folder's
+    template, stylesheet and script (scripts/build_page.py). With sync, a stale section is
+    rewritten; without, it is a problem that names the section and the script."""
+    problems, synced, bp = [], [], None
+    for d in asset_dirs():
+        bp = bp or _build_page_module()
+        script = os.path.relpath(os.path.join(d, "publish_dashboard.py"), REPO).replace(os.sep, "/")
+        try:
+            path, old, new = bp.built_script(d)
+        except bp.Refusal as e:
+            problems.append("%s: BUILT:page cannot be built. %s" % (script, e))
+            continue
+        if new == old:
+            continue
+        if sync:
+            bp.write(d)
+            synced.append("%s: BUILT:page" % script)
+        else:
+            problems.append("%s: the generated section BUILT:page is stale. It no longer matches "
+                            "dashboard_template.html, dashboard.css and dashboard.js beside it. "
+                            "Run `python3 scripts/shared_blocks.py --sync`." % script)
+    return problems, synced
+
+
 def collect_problems(sync=False):
     """The one list of shared-block checks. --check and validate.py both call it, so a check added
     here runs in CI. Returns (problems, synced, seen, cdnjs pins, notes)."""
     problems, synced, seen = run(sync=sync)
+    # After the block sync, because the stylesheet and script carry shared blocks of their own.
+    built_problems, built_synced = built_pages(sync=sync)
+    problems += built_problems
+    synced += built_synced
     problems += ["plugins/_shared/%s is not referenced by any plugin file" % n for n in orphan_canonicals(seen)]
     pin_problems, pins = check_pins()
     problems += pin_problems
@@ -872,6 +925,12 @@ def main():
     if "--pin" in sys.argv:
         i = sys.argv.index("--pin")
         print("pinned %d tag(s)" % pin_templates(sys.argv[i + 1] if i + 1 < len(sys.argv) else ""))
+        # The --cdn page holds the pinned tags, so a pin makes its section stale.
+        built_problems, built_synced = built_pages(sync=True)
+        for s in built_synced:
+            print("synced " + s)
+        if built_problems:
+            sys.exit("; ".join(built_problems))
         return
     sync = "--sync" in sys.argv
     if not sync and "--check" not in sys.argv:

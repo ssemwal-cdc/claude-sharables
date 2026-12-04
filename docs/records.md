@@ -22,6 +22,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `progress-lines-allowed` | **Rule.** A run may write short progress messages in chat before its final reply. | [`decisions/progress-lines-allowed.md`](../decisions/progress-lines-allowed.md) |
 | `render-first-believe-guard` | **Rule.** Render the dashboard. | [`decisions/render-first-believe-guard.md`](../decisions/render-first-believe-guard.md) |
 | `skill-rule-said-once` | **Rule.** A skill states each rule once, at the step a run needs it. | [`decisions/skill-rule-said-once.md`](../decisions/skill-rule-said-once.md) |
+| `skipped-rows-compact` | **Rule.** A skipped item carries only the keys in `SKIPPED_KEYS`. | [`decisions/skipped-rows-compact.md`](../decisions/skipped-rows-compact.md) |
 
 ## Unsorted decisions
 
@@ -113,7 +114,6 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `skill-spine-plus-references` | **Rule.** Never move safety or policy prose into a file that loads on demand. | [`decisions/skill-spine-plus-references.md`](../decisions/skill-spine-plus-references.md) |
 | `skill-version-bump-enforced` | **Rule.** `scripts/validate.py` fails a push that changes a skill's files. | [`decisions/skill-version-bump-enforced.md`](../decisions/skill-version-bump-enforced.md) |
 | `skill-version-lines` | **Rule.** Bump the skill version number, the date, the two descriptions and the README cell in one commit. | [`decisions/skill-version-lines.md`](../decisions/skill-version-lines.md) |
-| `skipped-rows-compact` | **Rule.** A skipped item carries only the keys in `SKIPPED_KEYS`. | [`decisions/skipped-rows-compact.md`](../decisions/skipped-rows-compact.md) |
 | `stale-connector-said-once` | **Rule.** Name an expired connector session once near the headline. | [`decisions/stale-connector-said-once.md`](../decisions/stale-connector-said-once.md) |
 | `three-states-never-boolean` | **Rule.** Keep a successful read, a genuine absence and a failure as three named states. | [`decisions/three-states-never-boolean.md`](../decisions/three-states-never-boolean.md) |
 | `tied-verdict-for-verified-blanks` | **Rule.** A verified figure with one blank field earns its own verdict, `tied`, never folded into `skipped`. | [`decisions/tied-verdict-for-verified-blanks.md`](../decisions/tied-verdict-for-verified-blanks.md) |

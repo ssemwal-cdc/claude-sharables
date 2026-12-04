@@ -45,7 +45,7 @@ S, E = "/*__REVIEW_DATA__*/", "/*__END__*/"
 # page can never be of another version than the code that injects the data. Step 0 syncs this one
 # file. The review itself is unaffected: its procedure ships in SKILL.md with the plugin.
 #__END_SHARED:pub-log-migration__
-TEMPLATE_VERSION = "v22"
+TEMPLATE_VERSION = "v24"
 
 
 # The only three verdicts this review produces (Step 6 of SKILL.md). An unknown value used to
@@ -80,6 +80,107 @@ def serialise(payload):
 #__END_SHARED:pub-payload-serialise__
 
 VERDICTS = ("clear", "history-open", "flagged")
+# The words and the verdicts the shared history rule (below) reads. A verdict waits when a person
+# is holding it up, so the two that need a follow-up carry `since` and clear does not.
+HIST_LABELS = {"clear": "Clear", "flagged": "Flagged", "history-open": "History open"}
+HIST_WAITING = ("flagged", "history-open")
+#__SHARED:pub-history__
+def hist_day(value):
+    """The leading YYYY-MM-DD of a log date or time, or "" when it is not a real date."""
+    head = str(value or "")[:10]
+    try:
+        datetime.date.fromisoformat(head)
+    except ValueError:
+        return ""
+    return head
+
+
+def hist_money(n):
+    """A figure the way a reader writes it: $1,000 for a whole amount, $1,000.50 otherwise."""
+    try:
+        n = abs(float(n))
+    except (TypeError, ValueError):
+        return ""
+    return "${:,.0f}".format(n) if n == int(n) else "${:,.2f}".format(n)
+
+
+def hist_for(it, verdict, prior_day, labels, waiting, prev=None):
+    """How one row stands against the last review, or None when the log cannot say.
+
+    `it` is the log entry, `verdict` the one published (a demotion counts), `prior_day` the date
+    of the prior run, `labels` the verdict words and `waiting` the verdicts that wait on someone.
+    `prev` is the verdict the last review published. The log keeps the verdict before any demotion,
+    so the caller passes `prev` through the same demotion; None reads the log's `prevVerdict` as is.
+    The precedence is New, then Changed, then `since`, then Unchanged. Only a waiting verdict
+    that held through the prior review carries `since`: tied, clear and vendor-tied do not wait,
+    and a verdict that just changed starts its clock over. The log's `changed` list is the skill's
+    own carry trigger (an amount, a checked field, an attachment), so there is no second
+    definition here. No clock is read: the day count is drawn by the page.
+    """
+    seen_raw = it.get("lastSeenPending")
+    seen = hist_day(seen_raw)
+    if seen_raw and not seen:
+        return None
+    # Not pending at the last review: never logged, or last seen before the prior run.
+    if not seen or seen < prior_day:
+        return {"k": "new"}
+    prev = str(it.get("prevVerdict") or "") if prev is None else prev
+    changed = [str(c) for c in (it.get("changed") or [])]
+    # Two raw verdicts that publish as one word are no change to the reader.
+    if prev and prev == verdict and "verdict" in changed:
+        changed.remove("verdict")
+    if (prev and prev != verdict) or "verdict" in changed:
+        return {"k": "chg", "was": ("was " + labels.get(prev, prev)) if prev else "verdict changed"}
+    if changed:
+        parts = []
+        for c in changed:
+            if c == "amount":
+                was = hist_money(it.get("prevAmount"))
+                parts.append("amount was " + was if was else "amount changed")
+            elif c == "attachment":
+                parts.append("new attachment")
+            elif c.startswith("field:"):
+                parts.append(c[6:].strip() + " changed")
+            else:
+                parts.append(c)
+        out = {"k": "chg", "was": ", ".join(parts)}
+    else:
+        out = {"k": "same"}
+    if verdict in waiting:
+        start = hist_day(it.get("verdictSince"))
+        floor = bool(it.get("verdictSinceAtLeast"))
+        if not start:
+            # No recorded start: the entry's own review date is a floor, and only when it is no
+            # later than the prior review, since a verdict set this run proves nothing about before.
+            start, floor = hist_day(it.get("reviewedOn")), True
+            if start > prior_day:
+                start = ""
+        if start:
+            out["since"] = start
+            if floor:
+                out["atLeast"] = True
+    return out
+
+
+def hist_stamp(log, path):
+    """Mark the run in the log as published, once its page is on disk.
+
+    `lastPublishedRunTime` takes the value of `lastRunTime`. The next run reads it to learn whether
+    the baseline fields it finds were ever shown: a run that stopped before this point leaves the
+    stamp behind `lastRunTime`, so its baseline stands. A failed write only costs extra labels.
+    """
+    stamp = log.get("lastRunTime")
+    if not stamp or log.get("lastPublishedRunTime") == stamp:
+        return
+    log["lastPublishedRunTime"] = stamp
+    try:
+        text = json.dumps(log, ensure_ascii=False, indent=2)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(text)
+    except (OSError, TypeError, ValueError) as exc:
+        print("note: publish not recorded in the log (%s); the next review shows more labels" % exc,
+              file=sys.stderr)
+#__END_SHARED:pub-history__
 
 
 #__SHARED:pub-detail-cap__
@@ -122,7 +223,10 @@ var CODE="The dashboard code failed to finish loading, so nothing below is drawn
   "this page. Ask Claude to show the dashboard once more. If this banner shows again, tell "+
   "Claude that the dashboard code did not finish loading.";
 var shown=[],settled=0,failed=0,armed=0,decided=0,timer=0,okv,kind="";
-function tags(){return document.querySelectorAll("[data-dash]")}
+function want(){
+  var n=document.querySelectorAll("[data-dash]").length;
+  return n+(document.getElementById("dash-loader")&&!document.querySelector("script[data-dash]")?1:0);
+}
 function hide(on){var w=document.querySelector(".wrap");if(w)w.style.display=on?"none":""}
 function say(m,gone){
   var w=document.createElement("div");
@@ -134,7 +238,7 @@ function say(m,gone){
   kind=m;
   if(gone)hide(1);
 }
-function allIn(){var n=tags().length;return n>0&&settled>=n&&!failed}
+function allIn(){var n=want();return n>0&&settled>=n&&!failed}
 function sync(){
   var whole=!!document.getElementById("__complete"),ok=whole&&!!window.__dashOK;
   if(decided){
@@ -145,10 +249,10 @@ function sync(){
   decided=1;
   clearTimeout(timer);
   if(!whole)say(TRUNC,0);
-  else if(!ok)say(tags().length&&!allIn()?CDN:CODE,1);
+  else if(!ok)say(want()&&!allIn()?CDN:CODE,1);
 }
 function start(){
-  var n=tags().length;
+  var n=want();
   armed=1;
   if(!document.getElementById("__complete")||failed||allIn())setTimeout(sync,0);
   else timer=setTimeout(sync,n?8000:1500);
@@ -156,7 +260,7 @@ function start(){
 window.__dashSettle=function(bad){
   settled++;
   if(bad)failed=1;
-  if(armed&&(bad||settled>=tags().length))setTimeout(sync,0);
+  if(armed&&(bad||settled>=want()))setTimeout(sync,0);
 };
 try{Object.defineProperty(window,"__dashOK",{configurable:true,
   get:function(){return okv},set:function(v){okv=v;if(decided)sync()}})}catch(e){}
@@ -233,6 +337,11 @@ input.search{width:auto;flex:1;min-width:130px;margin-top:0;font-size:12.5px;pad
 .chip:hover{background:var(--ctl-on)}
 .chip.on{background:var(--acc-bg);color:var(--acc-fg);border-color:var(--acc-line)}
 .hid{font-size:12.5px;color:var(--warn-fg);margin:9px 0 0}
+.hl{font-size:11.5px;font-weight:600;line-height:1.5;padding:1px 8px;border-radius:999px;white-space:nowrap}
+.hl.new{background:var(--acc-bg);color:var(--acc-fg)}
+.hl.chg{box-shadow:inset 0 0 0 1px var(--acc-line);color:var(--acc-fg)}
+.hl.same{color:var(--ink3);font-weight:500;padding:0}
+.since b{font-weight:650;font-variant-numeric:tabular-nums}
 .wrap{position:relative}
 #bandsen{position:absolute;top:0;left:0;width:1px;height:100%;pointer-events:none}
 #bandsen i{display:block;width:1px}
@@ -394,6 +503,31 @@ function nav(a){
   if(window.openLink){try{window.openLink(a.href);return false}catch(e){}}
   return true
 }
+var HIST_MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+function histDate(iso){var p=String(iso||"").split("-");
+  return p.length===3&&HIST_MONTHS[+p[1]-1]?HIST_MONTHS[+p[1]-1]+" "+(+p[2]):""}
+function histDays(iso){var p=String(iso||"").split("-");if(p.length!==3)return null;
+  var t=new Date();
+  return Math.max(0,Math.round((Date.UTC(t.getFullYear(),t.getMonth(),t.getDate())-Date.UTC(+p[0],+p[1]-1,+p[2]))/86400000))}
+function histSince(it,col){
+  var h=it.hist, d=h&&h.since?histDate(h.since):"", n=d?histDays(h.since):null;
+  if(n==null)return "";
+  return '<span class="since" style="color:'+col+'"> since '+(h.atLeast?'at least ':'')+d+' · <b>'+n+(h.atLeast?'+':'')+
+    (n===1&&!h.atLeast?' day':' days')+'</b></span>';
+}
+function histChange(it,sinceShown){
+  var h=it.hist;
+  if(!h)return "";
+  if(h.k==="new")return '<span class="hl new">New</span>';
+  if(h.k==="chg")return '<span class="hl chg">Changed</span>'+(h.was?' '+esc(h.was):'');
+  return sinceShown?"":'<span class="hl same">Unchanged since last review</span>';
+}
+function histTail(items){
+  if(REVIEW.firstRun)return "First review: labels start with the next run.";
+  var n=0,c=0;
+  items.forEach(function(i){if(i.hist){if(i.hist.k==="new")n++;else if(i.hist.k==="chg")c++}});
+  return (n||c)?n+" new, "+c+" changed since last review":"Nothing new or changed since last review";
+}
 function recUrl(id){return "https://"+ACCT+".app.netsuite.com/app/accounting/transactions/transaction.nl?id="+id}
 
 
@@ -410,7 +544,7 @@ function freshTick(){
   var stale=isStale();
   var ft=document.getElementById("freshtext");
   ft.className="fresh"+(stale?" stale":"");
-  ft.innerHTML='Reviewed '+ageText()+' · '+esc(REVIEW.lastRun)+(stale?STALE_NOTE:'');
+  ft.innerHTML='Reviewed '+ageText()+' · '+esc(REVIEW.lastRun)+(window.__histTail?' · '+esc(window.__histTail):'')+(stale?STALE_NOTE:'');
   var conn=document.getElementById("conn");
   conn.textContent=stale?"Snapshot · "+ageText():"Snapshot · fresh";
   conn.style.background=stale?"var(--bad-bg)":"var(--ok-bg)";
@@ -443,6 +577,8 @@ function render(){
 
   fillFilters(rows);
   var vrows=applyView(rows), hidden=rows.length-vrows.length;
+  window.__histTail=histTail(vrows.map(function(r){return r.it}));
+  freshTick();
 
   var vClear=vrows.filter(function(r){return r.c.state==="clear"}).length;
   var vHist=vrows.filter(function(r){return r.c.state==="history-open"}).length;
@@ -493,7 +629,8 @@ function itemRow(it,c2){
   else if(st==="history-open"){vc="var(--warn-fg)";vt="History open";vk=" vhist"}
   else if(st==="clear"){vc="var(--ok-fg)";vt="Clear";vk=" vclear"}
   else{vc="var(--bad-fg)";vt="Unknown";vk=" vflag"}
-  var vlab='<span class="vlab" style="color:'+vc+'">'+vt+'</span> · ';
+  var sn=it.hist?histSince(it,vc):"", cl=it.hist?histChange(it,!!sn):"";
+  var vlab='<span class="vlab" style="color:'+vc+'">'+vt+'</span>'+sn+' · '+(cl?cl+' · ':'');
   var h='<div class="'+cls+vk+'" id="row'+k+'">'+
   '<div class="rh">'+
   '<span class="doc">'+esc(it.type)+' · '+esc(it.doc)+'</span>'+
@@ -612,7 +749,10 @@ var CODE="The dashboard code failed to finish loading, so nothing below is drawn
   "this page. Ask Claude to show the dashboard once more. If this banner shows again, tell "+
   "Claude that the dashboard code did not finish loading.";
 var shown=[],settled=0,failed=0,armed=0,decided=0,timer=0,okv,kind="";
-function tags(){return document.querySelectorAll("[data-dash]")}
+function want(){
+  var n=document.querySelectorAll("[data-dash]").length;
+  return n+(document.getElementById("dash-loader")&&!document.querySelector("script[data-dash]")?1:0);
+}
 function hide(on){var w=document.querySelector(".wrap");if(w)w.style.display=on?"none":""}
 function say(m,gone){
   var w=document.createElement("div");
@@ -624,7 +764,7 @@ function say(m,gone){
   kind=m;
   if(gone)hide(1);
 }
-function allIn(){var n=tags().length;return n>0&&settled>=n&&!failed}
+function allIn(){var n=want();return n>0&&settled>=n&&!failed}
 function sync(){
   var whole=!!document.getElementById("__complete"),ok=whole&&!!window.__dashOK;
   if(decided){
@@ -635,10 +775,10 @@ function sync(){
   decided=1;
   clearTimeout(timer);
   if(!whole)say(TRUNC,0);
-  else if(!ok)say(tags().length&&!allIn()?CDN:CODE,1);
+  else if(!ok)say(want()&&!allIn()?CDN:CODE,1);
 }
 function start(){
-  var n=tags().length;
+  var n=want();
   armed=1;
   if(!document.getElementById("__complete")||failed||allIn())setTimeout(sync,0);
   else timer=setTimeout(sync,n?8000:1500);
@@ -646,14 +786,14 @@ function start(){
 window.__dashSettle=function(bad){
   settled++;
   if(bad)failed=1;
-  if(armed&&(bad||settled>=tags().length))setTimeout(sync,0);
+  if(armed&&(bad||settled>=want()))setTimeout(sync,0);
 };
 try{Object.defineProperty(window,"__dashOK",{configurable:true,
   get:function(){return okv},set:function(v){okv=v;if(decided)sync()}})}catch(e){}
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",start);else start();
 })();
 </script>
-<link rel="stylesheet" data-dash="css" href="https://cdn.jsdelivr.net/gh/ssemwal-cdc/claude-sharables@1a1e32293d8d8a5bcf619ae89e04c57401b45cd4/plugins/netsuite-approval-review/skills/netsuite-approval-double-check/assets/dashboard.css" integrity="sha384-dykpP4TvTQHpKCJMx4Ah2o1HCv7jd8/is3hvp84bjTk2i9gmUVQsIlpIPawlj5mY" crossorigin="anonymous" onload="__dashSettle()" onerror="__dashSettle(1)">
+<link rel="stylesheet" data-dash="css" href="https://cdn.jsdelivr.net/gh/ssemwal-cdc/claude-sharables@a6aa66fc770c703a815ac42b7c105d6305a90552/plugins/netsuite-approval-review/skills/netsuite-approval-double-check/assets/dashboard.css" integrity="sha384-Zv9EsB/wXuLBmcFy0n20j5FWl6E//znqNIFRBgYXK89gDO0T5ynTRMCLCHvVzrXe" crossorigin="anonymous" onload="__dashSettle()" onerror="__dashSettle(1)">
 </head>
 <body>
 <div class="wrap">
@@ -704,7 +844,16 @@ if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",
 <script>
 var REVIEW=/*__REVIEW_DATA__*/{"lastRun":"","items":[]}/*__END__*/;
 </script>
-<script data-dash="js" src="https://cdn.jsdelivr.net/gh/ssemwal-cdc/claude-sharables@1a1e32293d8d8a5bcf619ae89e04c57401b45cd4/plugins/netsuite-approval-review/skills/netsuite-approval-double-check/assets/dashboard.js" integrity="sha384-kFdbsklNir4eR278ky6R00WS3DugnBSAb/bq0gEoY286GRctxAwABcmYIchuVFnm" crossorigin="anonymous" onload="__dashSettle()" onerror="__dashSettle(1)"></script>
+<script id="dash-loader">
+(function(){var s=document.createElement("script");
+s.src="https://cdn.jsdelivr.net/gh/ssemwal-cdc/claude-sharables@a6aa66fc770c703a815ac42b7c105d6305a90552/plugins/netsuite-approval-review/skills/netsuite-approval-double-check/assets/dashboard.js";
+s.integrity="sha384-sMpsrKEK9oN/Pb4cZN7OQyWgZ9EcFFQ+SwZh9bm1QtwH3uPfb/l6IxR8cl/pfOpV";
+s.crossOrigin="anonymous";
+s.setAttribute("data-dash","js");
+s.onload=function(){window.__dashSettle()};
+s.onerror=function(){window.__dashSettle(1)};
+document.head.appendChild(s)})();
+</script>
 <div id="__complete" hidden></div>
 </body>
 </html>
@@ -723,12 +872,15 @@ def main():
                  "sentinels. Do not regenerate the page. Copy publish_dashboard.py from the plugin again and retry.")
 
     items, bad = [], []
+    # No prior run in the log is a first run: there is nothing to compare, so no row gets a label.
+    prior_day = hist_day(log.get("priorRunTime"))
     for tid, it in log.get("items", {}).items():
         # No default. The allowlist below catches a WRONG verdict but a MISSING one used to
         # default to "clear" and sail through it - fail-open on the field that decides what gets
         # approved. Procore's sibling defaults to "skipped", i.e. non-actionable; the equivalent
         # here is to have no default at all and let the allowlist abort.
         verdict = it.get("verdict") or ""
+        raw = verdict
         if verdict not in VERDICTS:
             bad.append("%s has verdict %r" % (tid, verdict))
         # Fail closed. history-open is the ask-AP warning plus a verdict. With no warning
@@ -737,7 +889,7 @@ def main():
             verdict = "flagged"
             print("WARNING: %s was history-open with no poWarning; published as flagged."
                   % (it.get("docNo") or tid))
-        items.append({
+        row = {
             # A blank id would crash int(). Keep the row (the verdict stands), warn below.
             "id": int(tid) if tid.strip() else None,
             "type": it.get("type", "Bill"),
@@ -760,7 +912,18 @@ def main():
             # The one field that evidences the verdict rather than asserting it. Rendered
             # inside Show detail, so a clear item can be asked what was actually read.
             "att": it.get("attachmentFile", ""),
-        })
+        }
+        # The log keeps the verdict before demotion. When the run's verdict is the one the last
+        # review wrote, the last review was demoted the same way, so a row demoted every run must
+        # not read "Changed" every run. A different last verdict stays as the log has it: the
+        # warning that decided its demotion is gone.
+        prev = str(it.get("prevVerdict") or "")
+        if prev and prev == raw:
+            prev = verdict
+        h = hist_for(it, verdict, prior_day, HIST_LABELS, HIST_WAITING, prev) if prior_day else None
+        if h:
+            row["hist"] = h
+        items.append(row)
 
     if bad:
         sys.exit("ABORT: unknown verdict(s) - " + "; ".join(bad) +
@@ -810,6 +973,8 @@ def main():
                    "account": cfg["account"]},
         "items": items,
     }
+    if not prior_day:
+        payload["firstRun"] = True
 
     a = tpl.index(S) + len(S)
     b = tpl.index(E)
@@ -820,6 +985,7 @@ def main():
     assert len(out) - len(tpl) == len(blob) - (b - a)
 
     open(OUT, "w", encoding="utf-8").write(out)
+    hist_stamp(log, LOG)
 
     #__SHARED:pub-render-archive__
     # Keep a short rolling archive of what was actually rendered. Two uses: diff a bad render

@@ -14,6 +14,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `dashboard-publishing-pattern` | **Rule.** Ship a dashboard shell, its `dashboard.css` and `dashboard.js`, and a publish script as assets. | [`decisions/dashboard-publishing-pattern.md`](../decisions/dashboard-publishing-pattern.md) |
 | `derived-values-not-raw-fields` | **Rule.** Return derived values, never the raw text of a field that trips the output filter. | [`decisions/derived-values-not-raw-fields.md`](../decisions/derived-values-not-raw-fields.md) |
 | `inline-fallback-per-run` | **Rule.** Publish inlines every dashboard asset by default. | [`decisions/inline-fallback-per-run.md`](../decisions/inline-fallback-per-run.md) |
+| `item-history-labels` | **Rule.** Each dashboard row says how it stands against the last published review: New, Changed, `since`, or Unchanged. | [`decisions/item-history-labels.md`](../decisions/item-history-labels.md) |
 | `no-css-import-in-shell` | **Rule.** A dashboard shell takes no CSS `@import`, pinned or not. | [`decisions/no-css-import-in-shell.md`](../decisions/no-css-import-in-shell.md) |
 | `one-pin-per-plugin` | **Rule.** A plugin's dashboard shells carry one pin: one commit sha, with the same `sha384` rule on every tag. | [`decisions/one-pin-per-plugin.md`](../decisions/one-pin-per-plugin.md) |
 | `pinned-repo-cdn-assets` | **Rule.** A dashboard may load its fixed CSS and JS from this repo through jsdelivr `/gh/`. | [`decisions/pinned-repo-cdn-assets.md`](../decisions/pinned-repo-cdn-assets.md) |
@@ -112,7 +113,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `skill-spine-plus-references` | **Rule.** Never move safety or policy prose into a file that loads on demand. | [`decisions/skill-spine-plus-references.md`](../decisions/skill-spine-plus-references.md) |
 | `skill-version-bump-enforced` | **Rule.** `scripts/validate.py` fails a push that changes a skill's files. | [`decisions/skill-version-bump-enforced.md`](../decisions/skill-version-bump-enforced.md) |
 | `skill-version-lines` | **Rule.** Bump the skill version number, the date, the two descriptions and the README cell in one commit. | [`decisions/skill-version-lines.md`](../decisions/skill-version-lines.md) |
-| `skipped-rows-compact` | **Rule.** A skipped item carries only its key, link fields, head, attachment names and amount. | [`decisions/skipped-rows-compact.md`](../decisions/skipped-rows-compact.md) |
+| `skipped-rows-compact` | **Rule.** A skipped item carries only the keys in `SKIPPED_KEYS`. | [`decisions/skipped-rows-compact.md`](../decisions/skipped-rows-compact.md) |
 | `stale-connector-said-once` | **Rule.** Name an expired connector session once near the headline. | [`decisions/stale-connector-said-once.md`](../decisions/stale-connector-said-once.md) |
 | `three-states-never-boolean` | **Rule.** Keep a successful read, a genuine absence and a failure as three named states. | [`decisions/three-states-never-boolean.md`](../decisions/three-states-never-boolean.md) |
 | `tied-verdict-for-verified-blanks` | **Rule.** A verified figure with one blank field earns its own verdict, `tied`, never folded into `skipped`. | [`decisions/tied-verdict-for-verified-blanks.md`](../decisions/tied-verdict-for-verified-blanks.md) |

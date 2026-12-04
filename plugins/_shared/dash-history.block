@@ -1,0 +1,34 @@
+// History labels. publish_dashboard.py writes `hist` {k, was, since, atLeast} on each row, and
+// `firstRun` on the payload when the log has no prior run. This page only draws them. The day
+// count is the one figure computed here, because it needs today's date and publish has no clock.
+var HIST_MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+function histDate(iso){var p=String(iso||"").split("-");
+  return p.length===3&&HIST_MONTHS[+p[1]-1]?HIST_MONTHS[+p[1]-1]+" "+(+p[2]):""}
+// Calendar days between two dates, each taken as a date with no time. Subtracting two UTC
+// midnights is exact across a month end and a clock change, where a floor of milliseconds is not.
+function histDays(iso){var p=String(iso||"").split("-");if(p.length!==3)return null;
+  var t=new Date();
+  return Math.max(0,Math.round((Date.UTC(t.getFullYear(),t.getMonth(),t.getDate())-Date.UTC(+p[0],+p[1]-1,+p[2]))/86400000))}
+// "since <date> · N days", beside the verdict label. atLeast: the start is only a floor.
+function histSince(it,col){
+  var h=it.hist, d=h&&h.since?histDate(h.since):"", n=d?histDays(h.since):null;
+  if(n==null)return "";
+  return '<span class="since" style="color:'+col+'"> since '+(h.atLeast?'at least ':'')+d+' · <b>'+n+(h.atLeast?'+':'')+
+    (n===1&&!h.atLeast?' day':' days')+'</b></span>';
+}
+// The change slot: New, Changed with what changed, or Unchanged. A row that shows `since` hides
+// Unchanged, because the day count already says nothing changed.
+function histChange(it,sinceShown){
+  var h=it.hist;
+  if(!h)return "";
+  if(h.k==="new")return '<span class="hl new">New</span>';
+  if(h.k==="chg")return '<span class="hl chg">Changed</span>'+(h.was?' '+esc(h.was):'');
+  return sinceShown?"":'<span class="hl same">Unchanged since last review</span>';
+}
+// The end of the freshness line, over the rows the filter leaves in view.
+function histTail(items){
+  if(REVIEW.firstRun)return "First review: labels start with the next run.";
+  var n=0,c=0;
+  items.forEach(function(i){if(i.hist){if(i.hist.k==="new")n++;else if(i.hist.k==="chg")c++}});
+  return (n||c)?n+" new, "+c+" changed since last review":"Nothing new or changed since last review";
+}

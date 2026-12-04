@@ -32,7 +32,8 @@ Contract the builder implements:
     a CSS @import ............ "@import"
 - assets/dashboard.js or dashboard.css holding a URL on cdn.jsdelivr.net, unpkg.com, cdnjs.cloudflare.com
   or esm.sh is refused with "from a CDN".
-- `shared_blocks.py --pin <sha>` fills every placeholder in a tag, keeps exactly one integrity attribute on
+- `shared_blocks.py --pin <sha>` fills every placeholder in a tag and in a shell's loader body (the commit
+  in the dashboard.js URL and its sha384), leaves no __PIN_ text in the shell, keeps exactly one integrity attribute on
   an unquoted tag, and exits non-zero with "No pinned or placeholder tag found" on a page with no tag.
 - A pin path is URL-decoded: %20 is a space in the file name.
 - A shell tag (placeholder or pinned) whose path is not a file in that shell's own assets directory is
@@ -40,6 +41,12 @@ Contract the builder implements:
   pinned path to a missing file is refused with the existing "does not exist" (at pin).
 - Any @import in an assets .css file is refused with "@import". So is a minified @import"x.css" (no
   space) in a shell <style>.
+- A shell's script body may create the dashboard.js script by code (document.createElement("script"),
+  then s.src, s.integrity and s.crossOrigin set in that body). The pinned URL in that body is checked as
+  above, and its integrity must be the sha384 of the blob at the pin: a wrong one is refused with
+  "sha384". Its crossOrigin must be "anonymous": a missing one is refused with "crossorigin". The
+  control, the blob's sha384 with crossOrigin, passes. This is the only integrity check the
+  loader path has, since no tag is written for it.
 - validate.py runs the pin check: a bad pin makes it exit 1 and name the cause.
 """
 import base64
@@ -494,6 +501,75 @@ def c_js_string_url(run):
     return _pinned(run, "js-string-url", lines)
 
 
+def _loader(url, sri, co=True, *, make='document.createElement("script")', pre=(), src=None,
+            integ=None, cors=None, extra=(), sep=" "):
+    """The guard's loader for dashboard.js, written as code: it makes the script element, sets its
+    src and integrity (and crossOrigin, unless co is False), and attaches it to the head. The
+    defaults give the plain loader. Each keyword breaks one thing: make is the createElement call;
+    pre holds statements before the element is made; src, integ and cors replace one statement (a
+    commented one is a string that starts with /* or //); extra holds statements after crossOrigin;
+    sep joins the statements, a newline when a line comment ends one."""
+    stmts = [src or 's.src = "%s";' % url, integ or 's.integrity = "%s";' % sri]
+    if cors is not None:
+        stmts.append(cors)
+    elif co:
+        stmts.append('s.crossOrigin = "anonymous";')
+    body = list(pre) + ["var s = %s;" % make] + stmts + list(extra) + ["document.head.appendChild(s);"]
+    return "<script>%s</script>" % sep.join(body)
+
+
+def _js_pin(repo, sha):
+    """The commit-pinned dashboard.js URL of plugin p and the sha384 of its blob at sha."""
+    js = _asset("p", JS)
+    return _url(sha, js), _sri(_blob(repo, sha, js))
+
+
+def _loader_case(name, kw_for=lambda url, sri: {}):
+    """A shell whose one loader is _loader with a correct pin and the keywords kw_for gives for it,
+    so the keywords alone break it. kw_for(url, sri) returns the keyword dict."""
+    def build(run):
+        def lines(repo, sha):
+            url, sri = _js_pin(repo, sha)
+            return [_loader(url, sri, **kw_for(url, sri))]
+        return _pinned(run, name, lines)
+    return build
+
+
+def c_loader_wrong_hash(run):
+    """A loader that names the pinned dashboard.js with an integrity that is not the sha384 of its
+    blob. The page would run bytes nobody checked, so the check refuses it."""
+    return _pinned(run, "loader-wrong-hash",
+                   lambda r, s: [_loader(_url(s, _asset("p", JS)), "sha384-" + "A" * 64)])
+
+
+def c_loader_no_crossorigin(run):
+    """A loader with the blob's sha384 and no crossOrigin: the integrity is not enforced across
+    origins, so the check refuses it."""
+    return _pinned(run, "loader-no-crossorigin",
+                   lambda r, s: [_loader(_url(s, _asset("p", JS)), _sri(_blob(r, s, _asset("p", JS))),
+                                         co=False)])
+
+
+def c_loader_good(run):
+    """Control: the loader with the blob's own sha384 and crossOrigin anonymous passes."""
+    return _pinned(run, "loader-good",
+                   lambda r, s: [_loader(_url(s, _asset("p", JS)), _sri(_blob(r, s, _asset("p", JS))))])
+
+
+def c_create_div(run):
+    """A body that makes a div and no script: the loader check has nothing to read, so it is ignored."""
+    return _pinned(run, "create-div",
+                   lambda r, s: ['<script>var d = document.createElement("div"); d.id = "x";</script>'])
+
+
+# Loader bodies (F2, F3). The check reads a loader's statements with its comments blanked, and it
+# refuses a loader it cannot read: a createElement whose argument is not the literal "script", or a
+# src, integrity or crossorigin set another way. Each refused case breaks one thing in an otherwise
+# correct loader, so the old code, which reads comments as code and sees no other form, passes it
+# (red on the old build). The one refused control, a variable src, the old code refuses too. The
+# other controls pass on both builds: a comment opener in a string, a line comment with an
+# apostrophe, a commented integrity beside the real one, and a setAttribute of data-dash.
+
 def c_pct20(run):
     """A pin whose path holds %20: the file is named with a space, so the URL must decode to resolve."""
     repo, _base_sha = _base(run, "pct20")
@@ -639,6 +715,12 @@ CASES = [
         "css-jsdelivr", _asset("p", CSS),
         '@import url("https://cdn.jsdelivr.net/npm/normalize.css@8.0.1/normalize.css");\n'),
      ("refuse", "from a CDN")),
+    ("a shell loader that creates dashboard.js with a wrong sha384 integrity is refused",
+     c_loader_wrong_hash, ("refuse", "sha384")),
+    ("a shell loader that creates dashboard.js with no crossOrigin is refused",
+     c_loader_no_crossorigin, ("refuse", "crossorigin")),
+    ("control: a shell loader with the blob's sha384 and crossOrigin anonymous passes",
+     c_loader_good, ("pass",)),
     ("asset path with %20 resolves to the file with a space in its name", c_pct20, ("pass",)),
     ("control: template with no CDN tags passes (today's state)", c_no_tags, ("pass",)),
     ("control: full-size template, two plugins, script and link pins, passes", c_full_size, ("pass",)),
@@ -667,6 +749,81 @@ CASES = [
     ("control: a shell style body with no @import passes", c_style_plain, ("pass",)),
     ("shallow clone that cannot read the pinned sha reports unknown, not fail", c_shallow,
      ("unknown",)),
+    # Loader bodies: a comment is not code (F2). Red on the old code: it reads the comment.
+    ("a loader whose integrity is only in a block comment is refused: no integrity is set",
+     _loader_case("loader-integrity-block-comment",
+                  lambda url, sri: {"integ": '/* s.integrity = "%s"; */' % sri}),
+     ("refuse", "integrity is not the sha384")),
+    ("a loader whose crossOrigin is only in a line comment is refused: crossorigin is missing",
+     _loader_case("loader-cors-line-comment",
+                  lambda url, sri: {"cors": '// s.crossOrigin = "anonymous";', "sep": "\n"}),
+     ("refuse", 'crossorigin="anonymous" is missing')),
+    ("control: a commented integrity beside the real one passes",
+     _loader_case("loader-commented-integrity",
+                  lambda url, sri: {"pre": ['/* s.integrity = "sha384-stale"; */']}),
+     ("pass",)),
+    # The string sits after the createElement and before the src, so a scan that does not respect the
+    # string still finds the element and then reads the src as a comment: refused, not passed by URL.
+    ("a // inside a URL string is not a comment: the integrity after it is read, and a commented src is not",
+     _loader_case("loader-slashes-in-string",
+                  lambda url, sri: {"src": 'var note = "see http://example.org//a"; s.src = "%s";' % url,
+                                    "extra": ['/* s.src = "old.js"; */']}),
+     ("pass",)),
+    ("control: a /* inside a string is not a comment: the loader after it passes",
+     _loader_case("loader-comment-opener-string",
+                  lambda url, sri: {"src": 'var note = "/* open"; s.src = "%s";' % url}),
+     ("pass",)),
+    ("control: a multi-line template literal holding // and /* is text: the loader after it passes",
+     _loader_case("loader-template-literal",
+                  lambda url, sri: {"pre": ["var t = `", "// not a comment /* either", "`;"],
+                                    "sep": "\n"}),
+     ("pass",)),
+    ("control: a lone apostrophe in a // comment opens no string: the loader after it passes",
+     _loader_case("loader-apostrophe-comment",
+                  lambda url, sri: {"pre": ["// don't read this as a string"], "sep": "\n"}),
+     ("pass",)),
+    # createElement must name the literal "script" (F2). Red on the old code: it finds no loader.
+    ("a createElement written as a template literal is refused: not the literal script",
+     _loader_case("loader-create-template",
+                  lambda url, sri: {"make": "document.createElement(`script`)"}),
+     ("refuse", "must be made with createElement")),
+    ("a createElement with \"SCRIPT\" is refused: not the literal script",
+     _loader_case("loader-create-upper",
+                  lambda url, sri: {"make": 'document.createElement("SCRIPT")'}),
+     ("refuse", "must be made with createElement")),
+    ("a createElement with a variable is refused: not the literal script",
+     _loader_case("loader-create-variable",
+                  lambda url, sri: {"make": "document.createElement(tag)"}),
+     ("refuse", "must be made with createElement")),
+    ("a createElement with \"scr\" + \"ipt\" is refused: not the literal script",
+     _loader_case("loader-create-concat",
+                  lambda url, sri: {"make": 'document.createElement("scr" + "ipt")'}),
+     ("refuse", "must be made with createElement")),
+    ("control: a body whose only createElement is a div is ignored", c_create_div, ("pass",)),
+    # src, integrity and crossorigin set another way (F3). Red on the old code, except where noted.
+    ("control: a src set from a variable is refused, as the old code also refuses it",
+     _loader_case("loader-src-variable", lambda url, sri: {"src": "s.src = u;"}),
+     ("refuse", "pinned URL written as a string")),
+    ("a src also set by setAttribute beside the real one is refused",
+     _loader_case("loader-setattr-src",
+                  lambda url, sri: {"extra": ['s.setAttribute("src", "%s");' % url]}),
+     ("refuse", "pinned URL written as a string")),
+    ("an integrity also set by setAttribute beside the real one is refused",
+     _loader_case("loader-setattr-integrity",
+                  lambda url, sri: {"extra": ['s.setAttribute("integrity", "%s");' % sri]}),
+     ("refuse", "pinned URL written as a string")),
+    ("a crossorigin also set by setAttribute beside the real one is refused",
+     _loader_case("loader-setattr-crossorigin",
+                  lambda url, sri: {"extra": ['s.setAttribute("crossorigin", "anonymous");']}),
+     ("refuse", "pinned URL written as a string")),
+    ("setAttribute with a variable name is refused: the name cannot be read",
+     _loader_case("loader-setattr-variable",
+                  lambda url, sri: {"extra": ["s.setAttribute(attr, value);"]}),
+     ("refuse", "pinned URL written as a string")),
+    ("control: setAttribute of data-dash is not a checked attribute and passes",
+     _loader_case("loader-setattr-dash",
+                  lambda url, sri: {"extra": ['s.setAttribute("data-dash", "js");']}),
+     ("pass",)),
 ]
 
 
@@ -717,6 +874,70 @@ def p_unquoted_integrity(run):
         return "--pin exit %d, want 0" % rc
     n = _tpl(repo).count("integrity")
     return None if n == 1 else "%d integrity attributes after --pin, want 1" % n
+
+
+def _pin_loader(run, name, body_for=None):
+    """A shell with one placeholder link tag and one loader body whose dashboard.js URL and integrity
+    are placeholders. body_for(sha, js), when given, makes the loader body instead. Then --pin the
+    base sha. Returns (repo, sha, js, problem); problem is None when --pin exits 0. The link is the
+    control: the tool fills it, so a failure is the loader alone."""
+    repo, sha = _base(run, name)
+    js = _asset("p", JS)
+    body = body_for(sha, js) if body_for else _loader(_placeholder(sha, js), "__PIN_JS_SRI__")
+    _template_on(repo, {"p": [_link_at(_placeholder(sha, _asset("p", CSS)), "__PIN_CSS_SRI__"), body]})
+    _expect("__PIN_" in _tpl(repo), "the template has no placeholder to fill")
+    rc, out = _pin(repo, sha)
+    if "Traceback" in out:
+        return repo, sha, js, "--pin crashed: " + out.strip().splitlines()[-1]
+    if rc != 0:
+        return repo, sha, js, "--pin exit %d, want 0" % rc
+    return repo, sha, js, None
+
+
+def p_loader_fills(run):
+    """--pin writes the commit into the loader's dashboard.js URL and the sha384 of that blob into its
+    integrity. The loader creates the script by code, so no tag carries these values."""
+    repo, sha, js, problem = _pin_loader(run, "pin-loader-fills")
+    if problem:
+        return problem
+    tpl = _tpl(repo)
+    if _url(sha, js) not in tpl:
+        return "the loader body's dashboard.js URL is not pinned at %s after --pin" % sha
+    if _sri(_blob(repo, sha, js)) not in tpl:
+        return "the loader body's integrity is not the sha384 of dashboard.js at %s after --pin" % sha
+    return None
+
+
+def p_loader_no_placeholder(run):
+    """After --pin, no __PIN_ text is left anywhere in the shell, the loader body included."""
+    repo, _sha, _js, problem = _pin_loader(run, "pin-loader-clean")
+    if problem:
+        return problem
+    left = sorted(set(re.findall(r"__PIN_[A-Z_]+__", _tpl(repo))))
+    return ("--pin left placeholders in the shell: %s" % ", ".join(left)) if left else None
+
+
+# A loader with a comment look-alike of its src and integrity before and after the real ones. The
+# look-alikes are plain text, with no placeholder in them: a comment is text the tool must leave alone.
+COMMENTED_LOADER = ('<script>\n/* was s.src = "old.js"; */\nvar s = document.createElement("script");\n'
+                    's.src = "%s";\n// old: s.integrity = "sha384-stale";\ns.integrity = "%s";\n'
+                    's.crossOrigin = "anonymous"; // set by the loader\n'
+                    'document.head.appendChild(s);\n</script>')
+
+
+def p_loader_comments_offsets(run):
+    """--pin with comment look-alikes of the loader's src and integrity around the real ones fills
+    the real two, leaves each comment as it was, and writes the loader body as the expected text
+    exactly. A comment read as code refuses the pin, and a wrong offset moves a value."""
+    repo, sha, js, problem = _pin_loader(
+        run, "pin-loader-comments", lambda s, j: COMMENTED_LOADER % (_placeholder(s, j), "__PIN_JS_SRI__"))
+    if problem:
+        return problem
+    want = COMMENTED_LOADER % (_url(sha, js), _sri(_blob(repo, sha, js)))
+    if want not in _tpl(repo):
+        return "the loader body after --pin is not the expected text, so a value or a comment moved"
+    rc, out = _check(repo)
+    return _verdict(rc, out, ("pass",))
 
 
 def p_no_tags(run):
@@ -799,6 +1020,10 @@ PINS = [
     ("control: --pin fills the tag placeholders, then --check passes", p_fills_tags),
     ("--pin keeps exactly one integrity attribute on an unquoted integrity", p_unquoted_integrity),
     ("--pin on a page with no pinned tag exits non-zero", p_no_tags),
+    ("--pin writes the commit and sha384 into the shell's loader body", p_loader_fills),
+    ("--pin leaves no __PIN_ text anywhere in a shell with a loader body", p_loader_no_placeholder),
+    ("--pin fills a loader with comment look-alikes of its src and integrity, at the right offsets",
+     p_loader_comments_offsets),
     ("validate.py exits 1 on a short pin and names it", v_short_pin),
     ("control: validate.py does not refuse a correct pin on the same tree", v_good_pin),
 ]
@@ -883,7 +1108,7 @@ def main():
     if failed:
         print("FAILED (%d):" % len(failed))
         for line in failed:
-            print("  - " + line)
+            print("FAIL: " + line)  # column 0: red-run's classifier reads only that form as an assert
         sys.exit(1)
     print("OK: %d asset-pin case(s), %d pin and validate case(s) and %d sweep case(s)"
           % (len(CASES), len(PINS), len(SWEEP)))

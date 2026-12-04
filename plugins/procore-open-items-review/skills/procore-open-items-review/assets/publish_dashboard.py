@@ -45,7 +45,7 @@ S, E = "/*__REVIEW_DATA__*/", "/*__END__*/"
 # page can never be of another version than the code that injects the data. Step 0 syncs this one
 # file. The review itself is unaffected: its procedure ships in SKILL.md with the plugin.
 #__END_SHARED:pub-log-migration__
-TEMPLATE_VERSION = "v24"
+TEMPLATE_VERSION = "v26"
 
 
 #__SHARED:pub-payload-serialise__
@@ -75,8 +75,113 @@ def serialise(payload):
     return "{" + ",".join(parts) + "}"
 #__END_SHARED:pub-payload-serialise__
 
+# `hist` and `cause` are the history key and the skipped group's reason. A skipped row carries
+# both when the log has them, and a row without either is still kept.
 SKIPPED_KEYS = ("key", "id", "pid", "cid", "kind", "subtype", "toolId", "wf", "type", "doc",
-                "vendor", "projLabel", "amt", "due", "verdict", "head", "att", "carried")
+                "vendor", "projLabel", "amt", "due", "verdict", "head", "att", "carried",
+                "hist", "cause")
+# The words and the verdicts the shared history rule (below) reads. A verdict waits when a person
+# is holding it up: tied and vendor-tied wait on the reader's own response, and clear is done.
+HIST_LABELS = {"clear": "Clear", "flagged": "Flagged", "skipped": "Skipped",
+               "ungated": "Gate unknown", "tied": "Ties out", "vendor-tied": "Vendor tied"}
+HIST_WAITING = ("flagged", "skipped", "ungated")
+#__SHARED:pub-history__
+def hist_day(value):
+    """The leading YYYY-MM-DD of a log date or time, or "" when it is not a real date."""
+    head = str(value or "")[:10]
+    try:
+        datetime.date.fromisoformat(head)
+    except ValueError:
+        return ""
+    return head
+
+
+def hist_money(n):
+    """A figure the way a reader writes it: $1,000 for a whole amount, $1,000.50 otherwise."""
+    try:
+        n = abs(float(n))
+    except (TypeError, ValueError):
+        return ""
+    return "${:,.0f}".format(n) if n == int(n) else "${:,.2f}".format(n)
+
+
+def hist_for(it, verdict, prior_day, labels, waiting, prev=None):
+    """How one row stands against the last review, or None when the log cannot say.
+
+    `it` is the log entry, `verdict` the one published (a demotion counts), `prior_day` the date
+    of the prior run, `labels` the verdict words and `waiting` the verdicts that wait on someone.
+    `prev` is the verdict the last review published. The log keeps the verdict before any demotion,
+    so the caller passes `prev` through the same demotion; None reads the log's `prevVerdict` as is.
+    The precedence is New, then Changed, then `since`, then Unchanged. Only a waiting verdict
+    that held through the prior review carries `since`: tied, clear and vendor-tied do not wait,
+    and a verdict that just changed starts its clock over. The log's `changed` list is the skill's
+    own carry trigger (an amount, a checked field, an attachment), so there is no second
+    definition here. No clock is read: the day count is drawn by the page.
+    """
+    seen_raw = it.get("lastSeenPending")
+    seen = hist_day(seen_raw)
+    if seen_raw and not seen:
+        return None
+    # Not pending at the last review: never logged, or last seen before the prior run.
+    if not seen or seen < prior_day:
+        return {"k": "new"}
+    prev = str(it.get("prevVerdict") or "") if prev is None else prev
+    changed = [str(c) for c in (it.get("changed") or [])]
+    # Two raw verdicts that publish as one word are no change to the reader.
+    if prev and prev == verdict and "verdict" in changed:
+        changed.remove("verdict")
+    if (prev and prev != verdict) or "verdict" in changed:
+        return {"k": "chg", "was": ("was " + labels.get(prev, prev)) if prev else "verdict changed"}
+    if changed:
+        parts = []
+        for c in changed:
+            if c == "amount":
+                was = hist_money(it.get("prevAmount"))
+                parts.append("amount was " + was if was else "amount changed")
+            elif c == "attachment":
+                parts.append("new attachment")
+            elif c.startswith("field:"):
+                parts.append(c[6:].strip() + " changed")
+            else:
+                parts.append(c)
+        out = {"k": "chg", "was": ", ".join(parts)}
+    else:
+        out = {"k": "same"}
+    if verdict in waiting:
+        start = hist_day(it.get("verdictSince"))
+        floor = bool(it.get("verdictSinceAtLeast"))
+        if not start:
+            # No recorded start: the entry's own review date is a floor, and only when it is no
+            # later than the prior review, since a verdict set this run proves nothing about before.
+            start, floor = hist_day(it.get("reviewedOn")), True
+            if start > prior_day:
+                start = ""
+        if start:
+            out["since"] = start
+            if floor:
+                out["atLeast"] = True
+    return out
+
+
+def hist_stamp(log, path):
+    """Mark the run in the log as published, once its page is on disk.
+
+    `lastPublishedRunTime` takes the value of `lastRunTime`. The next run reads it to learn whether
+    the baseline fields it finds were ever shown: a run that stopped before this point leaves the
+    stamp behind `lastRunTime`, so its baseline stands. A failed write only costs extra labels.
+    """
+    stamp = log.get("lastRunTime")
+    if not stamp or log.get("lastPublishedRunTime") == stamp:
+        return
+    log["lastPublishedRunTime"] = stamp
+    try:
+        text = json.dumps(log, ensure_ascii=False, indent=2)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(text)
+    except (OSError, TypeError, ValueError) as exc:
+        print("note: publish not recorded in the log (%s); the next review shows more labels" % exc,
+              file=sys.stderr)
+#__END_SHARED:pub-history__
 #__SHARED:pub-detail-cap__
 DETAIL_CAP = 240
 
@@ -144,7 +249,10 @@ var CODE="The dashboard code failed to finish loading, so nothing below is drawn
   "this page. Ask Claude to show the dashboard once more. If this banner shows again, tell "+
   "Claude that the dashboard code did not finish loading.";
 var shown=[],settled=0,failed=0,armed=0,decided=0,timer=0,okv,kind="";
-function tags(){return document.querySelectorAll("[data-dash]")}
+function want(){
+  var n=document.querySelectorAll("[data-dash]").length;
+  return n+(document.getElementById("dash-loader")&&!document.querySelector("script[data-dash]")?1:0);
+}
 function hide(on){var w=document.querySelector(".wrap");if(w)w.style.display=on?"none":""}
 function say(m,gone){
   var w=document.createElement("div");
@@ -156,7 +264,7 @@ function say(m,gone){
   kind=m;
   if(gone)hide(1);
 }
-function allIn(){var n=tags().length;return n>0&&settled>=n&&!failed}
+function allIn(){var n=want();return n>0&&settled>=n&&!failed}
 function sync(){
   var whole=!!document.getElementById("__complete"),ok=whole&&!!window.__dashOK;
   if(decided){
@@ -167,10 +275,10 @@ function sync(){
   decided=1;
   clearTimeout(timer);
   if(!whole)say(TRUNC,0);
-  else if(!ok)say(tags().length&&!allIn()?CDN:CODE,1);
+  else if(!ok)say(want()&&!allIn()?CDN:CODE,1);
 }
 function start(){
-  var n=tags().length;
+  var n=want();
   armed=1;
   if(!document.getElementById("__complete")||failed||allIn())setTimeout(sync,0);
   else timer=setTimeout(sync,n?8000:1500);
@@ -178,7 +286,7 @@ function start(){
 window.__dashSettle=function(bad){
   settled++;
   if(bad)failed=1;
-  if(armed&&(bad||settled>=tags().length))setTimeout(sync,0);
+  if(armed&&(bad||settled>=want()))setTimeout(sync,0);
 };
 try{Object.defineProperty(window,"__dashOK",{configurable:true,
   get:function(){return okv},set:function(v){okv=v;if(decided)sync()}})}catch(e){}
@@ -245,7 +353,6 @@ a:hover{text-decoration:underline}
 .note{font-size:12.5px;color:var(--ink3);margin:6px 0 0}
 .empty{text-align:center;padding:42px 20px;color:var(--ink2);font-size:14px;background:var(--card);border:1px dashed var(--ctl);border-radius:var(--r2)}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
-.tog{cursor:pointer;user-select:none}
 .seclead{font-size:12.5px;color:var(--ink3);margin:4px 0 10px}
 .toolbar{display:flex;gap:8px 10px;align-items:center;flex-wrap:wrap;background:var(--card);border:1px solid var(--line);border-radius:var(--r2);padding:11px 13px;margin:16px 0 0;box-shadow:var(--sh1)}
 .fgrp{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;flex:0 0 auto}
@@ -258,6 +365,21 @@ input.search{width:auto;flex:1;min-width:130px;margin-top:0;font-size:12.5px;pad
 .chip:hover{background:var(--ctl-on)}
 .chip.on{background:var(--acc-bg);color:var(--acc-fg);border-color:var(--acc-line)}
 .hid{font-size:12.5px;color:var(--warn-fg);margin:9px 0 0}
+.hl{font-size:11.5px;font-weight:600;line-height:1.5;padding:1px 8px;border-radius:999px;white-space:nowrap}
+.hl.new{background:var(--acc-bg);color:var(--acc-fg)}
+.hl.chg{box-shadow:inset 0 0 0 1px var(--acc-line);color:var(--acc-fg)}
+.hl.same{color:var(--ink3);font-weight:500;padding:0}
+.since b{font-weight:650;font-variant-numeric:tabular-nums}
+.sg{background:var(--card);border:1px solid var(--line);border-left:3px solid var(--warn-fg);border-radius:var(--r2);box-shadow:var(--sh1);overflow:hidden}
+.sg details+details{border-top:1px solid var(--line)}
+.sg summary{display:flex;align-items:baseline;gap:9px;padding:11px 16px;cursor:pointer;font-size:14px;font-weight:550;list-style:none}
+.sg summary::-webkit-details-marker{display:none}
+.sg summary::before{content:"\25B8";color:var(--ink3)}
+.sg details[open] summary::before{content:"\25BE"}
+.sg summary .n{margin-left:auto;font-weight:650;font-variant-numeric:tabular-nums}
+.si{padding:9px 16px 10px 32px;border-top:1px dashed var(--line)}
+.si .doc,.si .amt{font-size:13.5px}
+.si .note{margin:2px 0 0}
 .wrap{position:relative}
 #bandsen{position:absolute;top:0;left:0;width:1px;height:100%;pointer-events:none}
 #bandsen i{display:block;width:1px}
@@ -340,7 +462,7 @@ REVIEW.items.forEach(function(i){
 });
 
 
-var showSkipped=false;
+var skipOpen={};
 
 var VKEY="pc_view_v3", OLDVKEY="pc_view_v2";
 var DEFV={sort:"newest",campus:"all",bldg:"all",type:"all",q:""};
@@ -355,7 +477,6 @@ function saveView(){try{localStorage.setItem(VKEY,JSON.stringify(view))}catch(e)
 function setView(k,v){
   view[k]=v;
   if(k==="campus")view.bldg="all";
-  if(k==="q"&&v)showSkipped=true;
   saveView(); render();
   if(k==="q"){var e=document.getElementById("fQ"); if(e){e.focus(); e.setSelectionRange(e.value.length,e.value.length)}}
 }
@@ -450,6 +571,31 @@ function ageText(){var m=ageOfRun();if(m==null)return "";
   if(m<2)return "just now"; if(m<60)return m+" minutes ago";
   var h=Math.round(m/60); if(h<24)return h+" hour"+(h>1?"s":"")+" ago";
   var d=Math.round(h/24); return d+" day"+(d>1?"s":"")+" ago";}
+var HIST_MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+function histDate(iso){var p=String(iso||"").split("-");
+  return p.length===3&&HIST_MONTHS[+p[1]-1]?HIST_MONTHS[+p[1]-1]+" "+(+p[2]):""}
+function histDays(iso){var p=String(iso||"").split("-");if(p.length!==3)return null;
+  var t=new Date();
+  return Math.max(0,Math.round((Date.UTC(t.getFullYear(),t.getMonth(),t.getDate())-Date.UTC(+p[0],+p[1]-1,+p[2]))/86400000))}
+function histSince(it,col){
+  var h=it.hist, d=h&&h.since?histDate(h.since):"", n=d?histDays(h.since):null;
+  if(n==null)return "";
+  return '<span class="since" style="color:'+col+'"> since '+(h.atLeast?'at least ':'')+d+' · <b>'+n+(h.atLeast?'+':'')+
+    (n===1&&!h.atLeast?' day':' days')+'</b></span>';
+}
+function histChange(it,sinceShown){
+  var h=it.hist;
+  if(!h)return "";
+  if(h.k==="new")return '<span class="hl new">New</span>';
+  if(h.k==="chg")return '<span class="hl chg">Changed</span>'+(h.was?' '+esc(h.was):'');
+  return sinceShown?"":'<span class="hl same">Unchanged since last review</span>';
+}
+function histTail(items){
+  if(REVIEW.firstRun)return "First review: labels start with the next run.";
+  var n=0,c=0;
+  items.forEach(function(i){if(i.hist){if(i.hist.k==="new")n++;else if(i.hist.k==="chg")c++}});
+  return (n||c)?n+" new, "+c+" changed since last review":"Nothing new or changed since last review";
+}
 function nav(a){
   if(window.openLink){try{window.openLink(a.href);return false}catch(e){}}
   return true
@@ -469,7 +615,7 @@ function freshTick(){
   var stale=isStale();
   var ft=document.getElementById("freshtext");
   ft.className="fresh"+(stale?" stale":"");
-  ft.innerHTML='Reviewed '+ageText()+' \u00b7 '+esc(REVIEW.lastRun)+(stale?STALE_NOTE:'');
+  ft.innerHTML='Reviewed '+ageText()+' \u00b7 '+esc(REVIEW.lastRun)+(window.__histTail?' · '+esc(window.__histTail):'')+(stale?STALE_NOTE:'');
   var conn=document.getElementById("conn");
   conn.textContent=stale?"Snapshot \u00b7 "+ageText():"Snapshot \u00b7 fresh";
   conn.style.background=stale?"var(--bad-bg)":"var(--ok-bg)";
@@ -508,6 +654,8 @@ function render(){
 
   var vReady=applyView(ready), vTied=applyView(tied), vVtied=applyView(vtied), vUngated=applyView(ungated), vSkipped=applyView(skipped);
   var shown=vReady.length+vTied.length+vVtied.length+vUngated.length+vSkipped.length, hidden=all.length-shown;
+  window.__histTail=histTail(vReady.concat(vTied,vVtied,vUngated,vSkipped));
+  freshTick();
   function cnt(v,t){return ofTotal(v.length,t.length)}
 
   var vClear=vReady.filter(function(i){return i.verdict==="clear"}).length;
@@ -554,10 +702,9 @@ function render(){
     : "";
 
   document.getElementById("skipwrap").innerHTML = (vSkipped.length||!viewActive())
-    ? '<h2 class="tog" onclick="toggleSkipped()">'+(showSkipped?"▾":"▸")+' Not ready for review ('+cnt(vSkipped,skipped)+')</h2>'+
-      '<p class="seclead">Not approved, not rejected. These sit on your gate step with no cost value, no attachment, or both. Rejecting sends them back for the cost information the step asks for.'+
-      (showSkipped?'':' <a href="#" onclick="toggleSkipped();return false">Show them</a>')+'</p>'+
-      (showSkipped ? vSkipped.map(function(i){return itemRow(i)}).join("") : "")
+    ? '<h2>Not ready for review ('+cnt(vSkipped,skipped)+')</h2>'+
+      '<p class="seclead">Not approved, not rejected. These sit on your gate step with no cost value, no attachment, or both. Rejecting sends them back for the cost information the step asks for. Grouped by cause.</p>'+
+      skipGroups(vSkipped,skipped)
     : "";
   trimMores();
 }
@@ -576,7 +723,8 @@ function itemRow(it){
   else if(it.verdict==="tied"){vcls="vtied";vtxt="Ties out";vcol="var(--acc-fg)"}
   else if(it.verdict==="vendor-tied"){vcls="vvtied";vtxt="Vendor tied";vcol="var(--acc-fg)"}
   else{vcls="vclear";vtxt="Clear";vcol="var(--ok-fg)"}
-  var vlab='<span class="vlab" style="color:'+vcol+'">'+vtxt+'</span> · ';
+  var sn=it.hist?histSince(it,vcol):"", cl=it.hist?histChange(it,!!sn):"";
+  var vlab='<span class="vlab" style="color:'+vcol+'">'+vtxt+'</span>'+sn+' · '+(cl?cl+' · ':'');
 
   var h='<div class="'+cls+' '+vcls+'" id="row'+it.id+'">'+
    '<div class="rh">'+
@@ -609,11 +757,55 @@ function itemRow(it){
   return h+'</div>';
 }
 
+var SKIP_CAUSES=[["cost-blank","Accepted cost is blank in Procore"],
+  ["no-support","No support attached"],
+  ["support-unread","Support could not be read","Scanned, expired, unsupported, timed out, read failed, partly read or download needed"],
+  ["no-folder","Support not read: no folder connected"],
+  ["not-mapped","Cost field not mapped in setup"],
+  ["proposed-mismatch","Vendor Proposed does not match the proposal"],
+  ["not-added-up","Commitment could not be added up"],
+  ["check-not-run","A check could not run"],
+  ["other","Other"]];
+function skipCause(i){for(var k=0;k<SKIP_CAUSES.length;k++)if(SKIP_CAUSES[k][0]===i.cause)return SKIP_CAUSES[k][0];return "other"}
+function skipLine(it,oneHead){
+  var sn=histSince(it,"var(--warn-fg)"), cl=histChange(it,!!sn);
+  var lab=(sn?'<span class="vlab" style="color:var(--warn-fg)">Skipped</span>'+sn+' · ':'')+(cl?cl+' · ':'');
+  var more=it.att||it.carried, url=recUrl(it);
+  return '<div class="si" id="row'+it.id+'"><div class="rh"><span class="doc">'+esc(it.type)+' · '+esc(it.doc)+'</span>'+
+    '<span class="amt">'+money(it.amt)+'</span></div>'+
+    '<p class="ven">'+lab+esc(it.projLabel)+' · '+esc(it.vendor)+
+    (more?' · <a href="#" onclick="tog(\''+it.id+'\',this);return false">Show detail</a>':'')+
+    (url?' · <a href="'+url+'" target="_blank" rel="noopener" onclick="return nav(this)">Open in Procore</a>':'')+'</p>'+
+    (oneHead?'':'<p class="note">'+esc(it.head)+'</p>')+
+    (more?'<p class="det" id="det'+it.id+'">'+
+      (it.att?'<span class="att">Read: '+esc(it.att)+'</span>':'')+(it.att&&it.carried?'<br>':'')+
+      (it.carried?'<span class="att">Carried forward, not re-read: '+esc(it.carried)+'</span>':'')+'</p>':'')+'</div>';
+}
+function skipGroups(list,all){
+  var groups=SKIP_CAUSES.map(function(c,ix){
+    return{key:c[0],label:c[1],tip:c[2],ix:ix,
+      items:list.filter(function(i){return skipCause(i)===c[0]}),
+      total:all.filter(function(i){return skipCause(i)===c[0]}).length}
+  }).filter(function(g){return g.items.length});
+  groups.sort(function(a,b){
+    if(a.key==="other"||b.key==="other")return a.key==="other"?1:-1;
+    return b.items.length-a.items.length||a.ix-b.ix});
+  return '<div class="sg" id="skip-groups">'+groups.map(function(g){
+    var nn=g.items.filter(function(i){return i.hist&&i.hist.k==="new"}).length;
+    var heads={};g.items.forEach(function(i){heads[i.head]=1});
+    var hk=Object.keys(heads), one=hk.length===1&&hk[0]&&g.key!=="other";
+    return '<details'+(skipOpen[g.key]||view.q?' open':'')+' id="g-'+g.key+'" ontoggle="skTog(\''+g.key+'\',this.open)">'+
+      '<summary><span'+(g.tip?' title="'+esc(g.tip)+'"':'')+'>'+esc(g.label)+'</span>'+(nn?' <span class="hl new">'+nn+' new</span>':'')+
+      '<span class="n">'+ofTotal(g.items.length,g.total)+'</span></summary>'+
+      (one?'<p class="si note">'+esc(hk[0])+'</p>':'')+
+      g.items.map(function(i){return skipLine(i,one)}).join("")+'</details>';
+  }).join("")+'</div>';
+}
 function pwtog(id,btn){var t=document.getElementById("pw"+id);if(!t)return;
   var open=t.className.indexOf("open")>=0;
   t.className=open?"txt":"txt open";btn.textContent=open?"more":"less"}
 function tog(id,btn){var d=document.getElementById("det"+id);var open=d.style.display==="block";d.style.display=open?"none":"block";btn.textContent=open?"Show detail":"Hide detail"}
-function toggleSkipped(){showSkipped=!showSkipped;render()}
+function skTog(key,open){if(open)skipOpen[key]=1;else delete skipOpen[key]}
 function fullDetail(id){var it=byId(id);
   say("Show me the full detail text for Procore item "+it.doc+" (id "+it.id+") exactly as it is written in the review log. Read-only: quote it and change nothing.")}
 function sendRun(){say("Re-run my Procore open items review now.")}
@@ -707,7 +899,10 @@ var CODE="The dashboard code failed to finish loading, so nothing below is drawn
   "this page. Ask Claude to show the dashboard once more. If this banner shows again, tell "+
   "Claude that the dashboard code did not finish loading.";
 var shown=[],settled=0,failed=0,armed=0,decided=0,timer=0,okv,kind="";
-function tags(){return document.querySelectorAll("[data-dash]")}
+function want(){
+  var n=document.querySelectorAll("[data-dash]").length;
+  return n+(document.getElementById("dash-loader")&&!document.querySelector("script[data-dash]")?1:0);
+}
 function hide(on){var w=document.querySelector(".wrap");if(w)w.style.display=on?"none":""}
 function say(m,gone){
   var w=document.createElement("div");
@@ -719,7 +914,7 @@ function say(m,gone){
   kind=m;
   if(gone)hide(1);
 }
-function allIn(){var n=tags().length;return n>0&&settled>=n&&!failed}
+function allIn(){var n=want();return n>0&&settled>=n&&!failed}
 function sync(){
   var whole=!!document.getElementById("__complete"),ok=whole&&!!window.__dashOK;
   if(decided){
@@ -730,10 +925,10 @@ function sync(){
   decided=1;
   clearTimeout(timer);
   if(!whole)say(TRUNC,0);
-  else if(!ok)say(tags().length&&!allIn()?CDN:CODE,1);
+  else if(!ok)say(want()&&!allIn()?CDN:CODE,1);
 }
 function start(){
-  var n=tags().length;
+  var n=want();
   armed=1;
   if(!document.getElementById("__complete")||failed||allIn())setTimeout(sync,0);
   else timer=setTimeout(sync,n?8000:1500);
@@ -741,14 +936,14 @@ function start(){
 window.__dashSettle=function(bad){
   settled++;
   if(bad)failed=1;
-  if(armed&&(bad||settled>=tags().length))setTimeout(sync,0);
+  if(armed&&(bad||settled>=want()))setTimeout(sync,0);
 };
 try{Object.defineProperty(window,"__dashOK",{configurable:true,
   get:function(){return okv},set:function(v){okv=v;if(decided)sync()}})}catch(e){}
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",start);else start();
 })();
 </script>
-<link rel="stylesheet" data-dash="css" href="https://cdn.jsdelivr.net/gh/ssemwal-cdc/claude-sharables@1a1e32293d8d8a5bcf619ae89e04c57401b45cd4/plugins/procore-open-items-review/skills/procore-open-items-review/assets/dashboard.css" integrity="sha384-XeymrVhnrTIJBxwoikUeEBFuv+fsfP4mZ0mHSIm641CrubQixk48gRWjIhRTow9z" crossorigin="anonymous" onload="__dashSettle()" onerror="__dashSettle(1)">
+<link rel="stylesheet" data-dash="css" href="https://cdn.jsdelivr.net/gh/ssemwal-cdc/claude-sharables@a6aa66fc770c703a815ac42b7c105d6305a90552/plugins/procore-open-items-review/skills/procore-open-items-review/assets/dashboard.css" integrity="sha384-JjrhN9XD1UV5nzUeZXVL8xSmgPua7aNDd59B58Ecl65F2CYf6zT3QYyteXkeILwz" crossorigin="anonymous" onload="__dashSettle()" onerror="__dashSettle(1)">
 </head>
 <body>
 <div class="wrap">
@@ -805,12 +1000,34 @@ if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",
 <script>
 var REVIEW=/*__REVIEW_DATA__*/{"lastRun":"","lastRunISO":"","suppressed":0,"config":{},"items":[]}/*__END__*/;
 </script>
-<script data-dash="js" src="https://cdn.jsdelivr.net/gh/ssemwal-cdc/claude-sharables@1a1e32293d8d8a5bcf619ae89e04c57401b45cd4/plugins/procore-open-items-review/skills/procore-open-items-review/assets/dashboard.js" integrity="sha384-mP64JyzXsuODSJ6V9a2tJTJzqfw3d82R9Mc8s6z1WeZRsQWyiEDfZgaNQ7oTctna" crossorigin="anonymous" onload="__dashSettle()" onerror="__dashSettle(1)"></script>
+<script id="dash-loader">
+(function(){var s=document.createElement("script");
+s.src="https://cdn.jsdelivr.net/gh/ssemwal-cdc/claude-sharables@a6aa66fc770c703a815ac42b7c105d6305a90552/plugins/procore-open-items-review/skills/procore-open-items-review/assets/dashboard.js";
+s.integrity="sha384-t8E4afsJF2Upzny7YjqN+vkqRwn1il+KhpP3zMca+LT1dzfEzc7ofOC7m6VLBxCG";
+s.crossOrigin="anonymous";
+s.setAttribute("data-dash","js");
+s.onload=function(){window.__dashSettle()};
+s.onerror=function(){window.__dashSettle(1)};
+document.head.appendChild(s)})();
+</script>
 <div id="__complete" hidden></div>
 </body>
 </html>
 '''
 #__END_BUILT:page__
+
+def demote_verdict(verdict, kind, wf_id, wf_type, tool_id):
+    """The verdict as published. A row that cannot be gated, or whose cost fields were never
+    mapped, fails closed whatever the run wrote. Applied to the last review's verdict too."""
+    if kind == "cco" and not wf_id:
+        return "ungated"
+    if kind == "com" and not wf_type:
+        return "ungated"
+    if kind == "icr" and not tool_id and verdict in ("clear", "tied", "vendor-tied"):
+        return "skipped"
+    if verdict == "vendor-tied" and kind != "icr":
+        return "skipped"
+    return verdict
 
 
 def main():
@@ -842,6 +1059,8 @@ def main():
                  "first-time setup before publishing." % os.path.basename(LOG))
 
     items, bad, ungated, untyped, unmapped = [], [], [], [], []
+    # No prior run in the log is a first run: there is nothing to compare, so no row gets a label.
+    prior_day = hist_day(log.get("priorRunTime"))
     for key, it in (log.get("items") or {}).items():
         kind = it.get("kind", "icr")
         verdict = it.get("verdict", "skipped")
@@ -853,20 +1072,12 @@ def main():
         # query that works, and guessing the package id is worse than not offering the buttons:
         # workflows/instances 400s on it, so the gate can never be confirmed for that item.
         wf_id = str(it.get("wfId", "") or "")
-        if kind == "cco" and not wf_id:
-            if verdict not in ("skipped", "ungated"):
-                ungated.append(key)
-            verdict = "ungated"
         # Same shape one type along. A commitment's kind cannot say whether the workflow wants
         # PurchaseOrderContract or WorkOrderContract, and guessing is not safe: both are valid
         # workflowable types, so the wrong one with the right id returns 200 with zero rows rather
         # than a 400 - and Step 8 reads an empty instance as "already actioned elsewhere, skip it".
         # A live contract would be logged as done without a click. Fail closed instead.
         wf_type = str(it.get("wfType", "") or "")
-        if kind == "com" and not wf_type:
-            if verdict not in ("skipped", "ungated"):
-                untyped.append(key)
-            verdict = "ungated"
         # Which custom tool this item lives in decides its record link, and - through the cost
         # field mapping - which figures the ICR checks were able to read at all. Guessing is the
         # silent failure: a link built with the wrong tool id resolves to a page in the wrong
@@ -877,16 +1088,20 @@ def main():
         # and independent of this. Only the reading is incomplete.
         subtype = str(it.get("subtype", "") or "")
         tool_id = ""
+        cause = str(it.get("skipCause", "") or "")
         if kind == "icr":
             tool_id = (str((tools.get(subtype) or {}).get("toolId", "") or "") if tools
                        else floor)
-            if not tool_id:
-                unmapped.append("%s (%s)" % (key, subtype or "no subtype recorded"))
-                if verdict in ("clear", "tied", "vendor-tied"):
-                    verdict = "skipped"
-        if verdict == "vendor-tied" and kind != "icr":
-            verdict = "skipped"
-        items.append({
+        raw = verdict
+        verdict = demote_verdict(raw, kind, wf_id, wf_type, tool_id)
+        if verdict == "ungated" and raw not in ("skipped", "ungated"):
+            (ungated if kind == "cco" else untyped).append(key)
+        if kind == "icr" and not tool_id:
+            unmapped.append("%s (%s)" % (key, subtype or "no subtype recorded"))
+            if verdict == "skipped" and raw != "skipped":
+                # This demotion is itself the cause, so the group names it with no help from the log.
+                cause = cause or "not-mapped"
+        row = {
             "key": key,
             "id": str(it.get("itemId", "")),
             "pid": str(it.get("projectId", "")),
@@ -922,7 +1137,19 @@ def main():
             # earlier run and not reopened this one. Kept apart from "att" so a carried
             # file never reads as this run's own work, on a skipped item or anywhere else.
             "carried": ", ".join(it.get("supportCarried") or []),
-        })
+        }
+        # The log keeps the verdict before demotion, so the last review's verdict goes through the
+        # same demotion: a row demoted every run must not read "Changed" every run.
+        prev = str(it.get("prevVerdict") or "")
+        if prev:
+            prev = demote_verdict(prev, kind, wf_id, wf_type, tool_id)
+        h = hist_for(it, verdict, prior_day, HIST_LABELS, HIST_WAITING, prev) if prior_day else None
+        if h:
+            row["hist"] = h
+        # A missing cause is kept as no key: the page puts the row in Other, never drops it.
+        if verdict == "skipped" and cause:
+            row["cause"] = cause
+        items.append(row)
 
     if bad:
         sys.exit("ABORT: unknown verdict(s) - " + "; ".join(bad) +
@@ -970,7 +1197,7 @@ def main():
 
     # A skipped row is one line and a head: no facts, detail, context or verbs. Cuts the bytes
     # the render pays for rows nobody acts on.
-    items = [({k: i[k] for k in SKIPPED_KEYS} if i["verdict"] == "skipped" else i)
+    items = [({k: i[k] for k in SKIPPED_KEYS if k in i} if i["verdict"] == "skipped" else i)
              for i in items]
 
     payload = {
@@ -983,6 +1210,8 @@ def main():
         "config": {"company": str(cfg["company"]), "icrToolId": floor},
         "items": items,
     }
+    if not prior_day:
+        payload["firstRun"] = True
 
     a = tpl.index(S) + len(S)
     b = tpl.index(E)
@@ -993,6 +1222,7 @@ def main():
     assert len(out) - len(tpl) == len(blob) - (b - a)
 
     open(OUT, "w", encoding="utf-8").write(out)
+    hist_stamp(log, LOG)
 
     #__SHARED:pub-render-archive__
     # Keep a short rolling archive of what was actually rendered. Two uses: diff a bad render

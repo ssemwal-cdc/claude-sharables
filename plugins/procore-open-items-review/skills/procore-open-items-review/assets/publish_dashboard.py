@@ -77,9 +77,35 @@ def serialise(payload):
 
 # `hist` and `cause` are the history key and the skipped group's reason. A skipped row carries
 # both when the log has them, and a row without either is still kept.
-SKIPPED_KEYS = ("key", "id", "pid", "cid", "kind", "subtype", "toolId", "wf", "type", "doc",
+SKIPPED_KEYS = ("id", "pid", "cid", "kind", "toolId", "wf", "type", "doc",
                 "vendor", "projLabel", "amt", "due", "verdict", "head", "att", "carried",
                 "hist", "cause")
+
+
+def trim_unread(row):
+    """Drop the fields the page cannot use from a built row. It never reads step, subtype or key.
+    wf picks a com row's collection and a cco row's workflow, so it stays on those two kinds. wfId
+    goes when it only repeats id, and an empty att or carried goes (the page tests them for
+    truth). campus and bldg are derived from projLabel, so they go too, unless that derivation
+    would differ from them: a name with its own " · " splits in the wrong place. A skipped row
+    never carried campus or bldg, so its derivation is unchanged."""
+    for k in ("step", "subtype", "key"):
+        row.pop(k, None)
+    if row["kind"] not in ("com", "cco"):
+        row.pop("wf", None)
+    if row.get("wfId") == row.get("id"):
+        row.pop("wfId", None)
+    for k in ("att", "carried"):
+        if not row.get(k):
+            row.pop(k, None)
+    if "campus" in row:
+        parts = row["projLabel"].split(" · ")
+        if (parts[0], (parts[1:] or [""])[0] or "Campus-wide") == (
+                row["campus"], row["bldg"] or "Campus-wide"):
+            del row["campus"], row["bldg"]
+    return row
+
+
 # The words and the verdicts the shared history rule (below) reads. A verdict waits when a person
 # is holding it up: tied and vendor-tied wait on the reader's own response, and clear is done.
 HIST_LABELS = {"clear": "Clear", "flagged": "Flagged", "skipped": "Skipped",
@@ -1197,7 +1223,8 @@ def main():
 
     # A skipped row is one line and a head: no facts, detail, context or verbs. Cuts the bytes
     # the render pays for rows nobody acts on.
-    items = [({k: i[k] for k in SKIPPED_KEYS if k in i} if i["verdict"] == "skipped" else i)
+    items = [trim_unread({k: i[k] for k in SKIPPED_KEYS if k in i}
+                         if i["verdict"] == "skipped" else i)
              for i in items]
 
     payload = {

@@ -51,9 +51,9 @@ Fix the marker break at netsuite `SKILL.md:581`, per `D61`, markers on paragraph
 Replace the real vendor in the example at netsuite `SKILL.md:530`, per D112, shipped examples use placeholders.
 Correct `README.md:126`, which names two version sites where four are enforced.
 Correct `README.md:177`, which counts seven checks and omits the record checks.
-Restate the coverage claim in `decisions/library-pins-checked-not-shared.md:24`.
+Restate the coverage claim in D51, check library pins, never share.
 A new library in one plugin passes the pin check today.
-Restate the stale argument in `decisions/execute-bar-always-rendered.md:24`.
+Restate the stale argument in D116, execute-mode rules are retired.
 `F82`, the widget frame never scrolls, settled that question.
 Dropped 2026-10-12: the owner retired the word counts in `findings/netsuite-visual-read-thin.md`.
 Correct the 450-line figure in `findings/fewer-larger-tool-calls.md`.

@@ -1,0 +1,1 @@
+- test-skill-code-bare-tempdirs: scripts/test_skill_code.py has 15 calls to tempfile.mkdtemp() or TemporaryDirectory() with no arguments, so their folders skip the run folder. An earlier count said about 17. This count is measured. Seen: 2026-12-03 x1

@@ -37,7 +37,7 @@ CLAUDE.md            index. Rules as one line each, with a record id. Target: 15
 decisions/           one file per decision. Filename is the slug.
 findings/            one file per observed defect or measurement.
 gaps/                one file per unobserved claim or unfired branch.
-decisions/_index.md  id, slug, title, status, one line each. Same for findings/ and gaps/.
+Decision index (D82, hooks and checks pass)  id, slug, title, status, one line each. Same for findings/ and gaps/.
 ```
 
 `prose.md` is removed. Its content moves to the three folders. `README.md` keeps its

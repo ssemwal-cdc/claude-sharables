@@ -1,6 +1,6 @@
 # Debts
 
-A debt is the filed record of a known gap, or of deferred work. The rule `roles-findings-are-debts-or-notes` in the global `CLAUDE.md` makes a finding a debt when Claude is likely to hit it in normal work. This folder is the debt store for this repo. This repo holds no debt yet. `gaps/` is a separate kind: it holds unobserved claims, not debts.
+A debt is the filed record of a known gap, or of deferred work. The rule `roles-findings-are-debts-or-notes` in the global `CLAUDE.md` makes a finding a debt when Claude is likely to hit it in normal work. This folder is the debt store for this repo. Open debts are the files beside this README. `gaps/` is a separate kind: it holds unobserved claims, not debts.
 
 ## Shape
 

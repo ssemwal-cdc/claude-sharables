@@ -131,4 +131,3 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | Slug | Gist | Link |
 |---|---|---|
 | `asset-pin-red-run-noise` | In a copy with no `.git`, the asset-pin check reports "does not exist in this repo" for each pin. | [`docs/debts/asset-pin-red-run-noise.md`](../docs/debts/asset-pin-red-run-noise.md) |
-| `template-version-no-bump-rule` | A change to a dashboard asset can pass the version bump check with `TEMPLATE_VERSION` unchanged. | [`docs/debts/template-version-no-bump-rule.md`](../docs/debts/template-version-no-bump-rule.md) |

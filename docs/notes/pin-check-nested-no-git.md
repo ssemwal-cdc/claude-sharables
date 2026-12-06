@@ -1,0 +1,1 @@
+- pin-check-nested-no-git: A folder with no .git inside a checkout still reads a missing pin as "does not exist", because git walks up to the parent repo. Same on main. Source: PR 78 (asset pin read as unknown with no git), round 1 review. Seen: 2026-12-06 x1

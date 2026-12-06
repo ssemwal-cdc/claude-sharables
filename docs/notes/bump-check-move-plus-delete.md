@@ -1,0 +1,1 @@
+- bump-check-move-plus-delete: A skill folder move plus a deleted dashboard asset in one commit shows a plain git D (deleted) status at the old path, which the template rule misses. Main had the same gap. Source: PR 77 (template-version bump check), fix verifier. Seen: 2026-12-06 x1

@@ -1,0 +1,1 @@
+- bump-unreadable-base-template: scripts/check_version_bump.py reads an unreadable base TEMPLATE_VERSION as unchanged and passes, where D41 (three states, never a boolean) wants unknown. Source: PR 77 (template-version bump check), round 1 review. Seen: 2026-12-06 x1

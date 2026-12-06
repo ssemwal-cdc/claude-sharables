@@ -1,0 +1,1 @@
+- measure-float-short-vendors: scripts/measure_float.js uses only short vendor names, and capture overflow is a metric, not an assert. So CI would not catch the long-vendor scroll that PR 79 (NetSuite long vendor width) fixed. Source: PR 79 review. Seen: 2026-12-06 x1

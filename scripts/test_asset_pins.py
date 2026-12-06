@@ -18,10 +18,11 @@ Contract the builder implements:
     integrity not sha384 ...... "sha384" (sha384- plus base64 of the digest of the stored blob,
                                 read with git cat-file, never the working file)
     crossorigin missing ....... "crossorigin"
-- A shallow clone that cannot read the sha reports "unknown" as a note and exits 0. It is never ok
-  and never fail. validate.yml's shots job checks out shallow and runs validate.py, so this is routine.
+- A shallow clone that cannot read the sha reports "unknown" as a note and exits 0, outside CI. It is
+  never ok and never fail there. Every CI job checks out with fetch-depth 0, so under CI (GITHUB_ACTIONS
+  set) the same unknown is a fail: exit 1, and a refusal line that names "unknown".
 - A copy with no .git cannot read the sha either. It reports "unknown" the same way, never "does not
-  exist", which is the full-clone refusal.
+  exist", which is the full-clone refusal. Under CI it is a fail that names "unknown".
 - A real repo (it has .git) whose git cannot answer reads a missing pin as "does not exist", never
   unknown. Only a copy with no repo at all is unknown.
 - Controls pass on the old code by design. They hold the no-false-alarm side, so a naive scan fails them.
@@ -133,13 +134,17 @@ def _git(cwd, *args):
 
 
 _GIT_ENV_DROP = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_CEILING_DIRECTORIES")
+_CI_ENV_DROP = ("CI", "GITHUB_ACTIONS")  # the check's CI switch: a row sets it itself, never the caller
 
 
-def _run_env(repo):
-    """The caller's environment without the variables that would point git at another repo. Git's
-    upward search for a .git stops at the repo's parent, so a copy with no .git finds no outer one."""
-    env = {k: v for k, v in os.environ.items() if k not in _GIT_ENV_DROP}
+def _run_env(repo, ci=False):
+    """The caller's environment without the variables that would point git at another repo, and
+    without the CI markers, so each row says whether it runs under CI. Git's upward search for a .git
+    stops at the repo's parent, so a copy with no .git finds no outer one."""
+    env = {k: v for k, v in os.environ.items() if k not in _GIT_ENV_DROP + _CI_ENV_DROP}
     env["GIT_CEILING_DIRECTORIES"] = os.path.dirname(repo).replace(os.sep, "/")
+    if ci:
+        env["GITHUB_ACTIONS"] = "true"
     return env
 
 
@@ -668,11 +673,21 @@ def c_no_git(run):
     return dest
 
 
+def _under(sub, build):
+    """The same fixture, built in its own folder under the run. The builders name their repos
+    with fixed names, so two rows that share one builder would collide in one run folder."""
+    def built(run):
+        folder = os.path.join(run, sub)
+        os.makedirs(folder)
+        return build(folder)
+    return built
+
+
 # ----------------------------------------------------------------- the runner
 
-def _check(repo):
+def _check(repo, ci=False):
     p = subprocess.run([sys.executable, os.path.join(repo, "scripts", "shared_blocks.py"), "--check"],
-                       cwd=repo, capture_output=True, env=_run_env(repo))
+                       cwd=repo, capture_output=True, env=_run_env(repo, ci))
     return p.returncode, (p.stdout + p.stderr).decode("utf-8", "replace")
 
 
@@ -699,6 +714,14 @@ def _verdict(rc, out, want):
         if rc != 0:
             return "refused a placeholder pin: exit %d (%s)" % (rc, _first_refusal(out))
         return None if "unpinned" in out else "the placeholder pin gives no note that says unpinned"
+    if kind == "unknown-ci":
+        # under CI an unknown read is a fail: exit 1, and a refusal line names unknown
+        if rc != 1:
+            return "not refused under CI: exit %d, want 1" % rc
+        named = [l for l in out.splitlines() if l.startswith("  - ") and "unknown" in l]
+        if named:
+            return None
+        return "refused for another cause: no refusal line names unknown (%s)" % _first_refusal(out)
     # a clone that cannot read a pin cannot say it is absent: "does not exist" is a fail, never a note
     absent = [l.strip() for l in out.splitlines() if "does not exist" in l]
     if absent:
@@ -791,6 +814,10 @@ CASES = [
      ("unknown",)),
     ("a copy with no .git reports unknown, never that a pin does not exist", c_no_git,
      ("unknown",)),
+    ("under CI, a shallow clone that cannot read the pinned sha is refused as unknown",
+     _under("ci-shallow", c_shallow), ("unknown-ci",)),
+    ("under CI, a copy with no .git that cannot read the pin is refused as unknown",
+     _under("ci-no-git", c_no_git), ("unknown-ci",)),
     # Loader bodies: a comment is not code (F2). Red on the old code: it reads the comment.
     ("a loader whose integrity is only in a block comment is refused: no integrity is set",
      _loader_case("loader-integrity-block-comment",
@@ -1035,9 +1062,9 @@ def _probe(run, name, short):
     return dest
 
 
-def _validate(repo):
+def _validate(repo, ci=False):
     p = subprocess.run([sys.executable, os.path.join(repo, "scripts", "validate.py")], cwd=repo,
-                       capture_output=True)
+                       capture_output=True, env=_run_env(repo, ci))
     return p.returncode, (p.stdout + p.stderr).decode("utf-8", "replace")
 
 
@@ -1163,7 +1190,7 @@ def main():
             except Exception as exc:  # a setup crash is a failed case, and the run goes on
                 failed.append("%s: fixture raised %r" % (name, exc))
                 continue
-            rc, out = _check(repo)
+            rc, out = _check(repo, ci=want[0] == "unknown-ci")
             problem = _verdict(rc, out, want)
             if problem:
                 failed.append("%s: %s" % (name, problem))

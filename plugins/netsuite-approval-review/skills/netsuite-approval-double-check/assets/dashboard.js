@@ -102,6 +102,8 @@ function fillFilters(rows){
   var vSel=document.getElementById("fVendor");
   vSel.innerHTML=opts(vends,counts(scope,"vendor"),view.vendor);
   if(vends.indexOf(view.vendor)<0 && view.vendor!=="all"){view.vendor="all";vSel.value="all"}
+  // A cut name shows in full on hover. The select is clipped to the toolbar, not to its longest option.
+  vSel.title=vSel.options[vSel.selectedIndex]?vSel.options[vSel.selectedIndex].text:"";
 
   document.getElementById("fSort").value=view.sort;
   var qEl=document.getElementById("fQ"); if(qEl.value!==view.q)qEl.value=view.q;

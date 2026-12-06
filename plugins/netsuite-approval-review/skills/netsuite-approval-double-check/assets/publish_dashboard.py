@@ -45,7 +45,7 @@ S, E = "/*__REVIEW_DATA__*/", "/*__END__*/"
 # page can never be of another version than the code that injects the data. Step 0 syncs this one
 # file. The review itself is unaffected: its procedure ships in SKILL.md with the plugin.
 #__END_SHARED:pub-log-migration__
-TEMPLATE_VERSION = "v24"
+TEMPLATE_VERSION = "v25"
 
 
 # The only three verdicts this review produces (Step 6 of SKILL.md). An unknown value used to
@@ -327,7 +327,8 @@ a:hover{text-decoration:underline}
 h2{font-size:15px;font-weight:600;margin:22px 0 0}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 .toolbar{display:flex;gap:8px 10px;align-items:center;flex-wrap:wrap;background:var(--card);border:1px solid var(--line);border-radius:var(--r2);padding:11px 13px;margin:16px 0 0;box-shadow:var(--sh1)}
-.fgrp{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;flex:0 0 auto}
+.fgrp{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;flex:0 0 auto;min-width:0;max-width:100%}
+.fgrp select{min-width:0;text-overflow:ellipsis}
 .tbl{font-size:12px;font-weight:550;color:var(--ink3)}
 select{font-weight:500;font-size:12.5px;line-height:1.2;font-family:inherit;padding:7px 26px 7px 10px;border:1px solid var(--ctl);border-radius:var(--r);background:var(--card) url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5L6 8l3.5-3.5' fill='none' stroke='%235f5e5a' stroke-width='1.4'/%3E%3C/svg%3E") no-repeat right 8px center/11px;color:var(--ink);cursor:pointer;-webkit-appearance:none;appearance:none;transition:border-color .15s ease}
 select:hover{border-color:var(--ctl2)}
@@ -479,6 +480,7 @@ function fillFilters(rows){
   var vSel=document.getElementById("fVendor");
   vSel.innerHTML=opts(vends,counts(scope,"vendor"),view.vendor);
   if(vends.indexOf(view.vendor)<0 && view.vendor!=="all"){view.vendor="all";vSel.value="all"}
+  vSel.title=vSel.options[vSel.selectedIndex]?vSel.options[vSel.selectedIndex].text:"";
 
   document.getElementById("fSort").value=view.sort;
   var qEl=document.getElementById("fQ"); if(qEl.value!==view.q)qEl.value=view.q;
@@ -793,7 +795,7 @@ try{Object.defineProperty(window,"__dashOK",{configurable:true,
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",start);else start();
 })();
 </script>
-<link rel="stylesheet" data-dash="css" href="https://cdn.jsdelivr.net/gh/ssemwal-cdc/claude-sharables@cb2e763d555704851b0275c682993f8f6598b54b/plugins/netsuite-approval-review/skills/netsuite-approval-double-check/assets/dashboard.css" integrity="sha384-IWviGNZ4t0J2LRSIU5IBoQAOPd1fIJ2GtmgvdB2mXsV1EuWxyrRL8JMJSFPumZ/l" crossorigin="anonymous" onload="__dashSettle()" onerror="__dashSettle(1)">
+<link rel="stylesheet" data-dash="css" href="https://cdn.jsdelivr.net/gh/ssemwal-cdc/claude-sharables@723856faecac1e1ce9bff3ba94da7f1082f8284d/plugins/netsuite-approval-review/skills/netsuite-approval-double-check/assets/dashboard.css" integrity="sha384-foIO3qOPSAdsl2qOBRUzpHkHFVN6aPVxpSFe56wWQWdcPljvepBxi908KEFtsCvU" crossorigin="anonymous" onload="__dashSettle()" onerror="__dashSettle(1)">
 </head>
 <body>
 <div class="wrap">
@@ -846,8 +848,8 @@ var REVIEW=/*__REVIEW_DATA__*/{"lastRun":"","items":[]}/*__END__*/;
 </script>
 <script id="dash-loader">
 (function(){var s=document.createElement("script");
-s.src="https://cdn.jsdelivr.net/gh/ssemwal-cdc/claude-sharables@cb2e763d555704851b0275c682993f8f6598b54b/plugins/netsuite-approval-review/skills/netsuite-approval-double-check/assets/dashboard.js";
-s.integrity="sha384-op69Emk9tdvwHiNKMxyVeGJU+gTMaQGSbRPpPXJAL6alNPkWLLnGcjID8GR4h9cv";
+s.src="https://cdn.jsdelivr.net/gh/ssemwal-cdc/claude-sharables@723856faecac1e1ce9bff3ba94da7f1082f8284d/plugins/netsuite-approval-review/skills/netsuite-approval-double-check/assets/dashboard.js";
+s.integrity="sha384-C5DHgr0NlCq8BLEz85qIuLu7E/wIRoSh6W1Vo5rOa+Uy5Ne4V3WNX3xjCqCjCgI+";
 s.crossOrigin="anonymous";
 s.setAttribute("data-dash","js");
 s.onload=function(){window.__dashSettle()};

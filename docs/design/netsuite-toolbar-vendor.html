@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Vendor filter width</title>
+<!--
+Mockup of the NetSuite approval dashboard toolbar with a long vendor name.
+Tokens and toolbar rules are copied from the skill's assets/dashboard.css (layout template v24).
+The fix is the two rules under "THE FIX". Everything else in the toolbar is today's CSS.
+Deep links: #s=fix|today  v=all|picked|short  d=none|cap  t=light|dark  solo=1
+-->
+<style>
+/* Today's tokens, from dashboard.css :root. */
+:root{color-scheme:light;--ink:#141413;--surf:#f6f5f2;--sunk:#f1f0ec;--ctl:#c9c8c2;--ctl2:#9a9992;--ctl-on:#eceae4;--inv:#ffffff;--ink-hi:#000000;--ink2:#5f5e5a;--ink3:#8a8983;--line:#e5e4df;--bg:#faf9f7;--card:#ffffff;--warn-bg:#fbf1dd;--warn-fg:#8a5a0b;--warn-line:#ecd7ae;--acc-bg:#e9f0fa;--acc-fg:#1a5da8;--acc-line:#bcd2ee;--bad-fg:#a32d2d;--ok-fg:#1f6b33;--r:9px;--r2:14px;--sh1:0 1px 2px rgba(20,20,19,.04),0 4px 14px rgba(20,20,19,.05);--ring:rgba(20,20,19,.05);
+  --chev:url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5L6 8l3.5-3.5' fill='none' stroke='%235f5e5a' stroke-width='1.4'/%3E%3C/svg%3E")}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--ink:#eceae4;--ink2:#a6a49d;--ink3:#9a978d;--line:#35342f;--bg:#191816;--card:#22201d;--surf:#272521;--sunk:#2d2a26;--ctl:#46433d;--ctl2:#6b6860;--ctl-on:#37342e;--inv:#191816;--ink-hi:#ffffff;--warn-bg:#31260f;--warn-fg:#dfb25e;--warn-line:#57431e;--acc-bg:#16283c;--acc-fg:#7db3ed;--acc-line:#2a4868;--bad-fg:#ef8b84;--ok-fg:#79c78c;--sh1:0 1px 2px rgba(0,0,0,.25),0 4px 14px rgba(0,0,0,.28);--ring:rgba(255,255,255,.07);
+  --chev:url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5L6 8l3.5-3.5' fill='none' stroke='%23a6a49d' stroke-width='1.4'/%3E%3C/svg%3E")}}
+:root[data-theme="dark"]{color-scheme:dark;--ink:#eceae4;--ink2:#a6a49d;--ink3:#9a978d;--line:#35342f;--bg:#191816;--card:#22201d;--surf:#272521;--sunk:#2d2a26;--ctl:#46433d;--ctl2:#6b6860;--ctl-on:#37342e;--inv:#191816;--ink-hi:#ffffff;--warn-bg:#31260f;--warn-fg:#dfb25e;--warn-line:#57431e;--acc-bg:#16283c;--acc-fg:#7db3ed;--acc-line:#2a4868;--bad-fg:#ef8b84;--ok-fg:#79c78c;--sh1:0 1px 2px rgba(0,0,0,.25),0 4px 14px rgba(0,0,0,.28);--ring:rgba(255,255,255,.07);
+  --chev:url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5L6 8l3.5-3.5' fill='none' stroke='%23a6a49d' stroke-width='1.4'/%3E%3C/svg%3E")}
+
+*{box-sizing:border-box}
+body{margin:0;padding:22px 20px;background:var(--bg);color:var(--ink);font:400 15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}
+
+/* ---- Today's dashboard rules (dashboard.css), unchanged ---- */
+.wrap{max-width:980px;margin:0 auto}
+h1{font-size:24px;font-weight:650;letter-spacing:-.015em;line-height:1.2;margin:0}
+.sub{font-size:13px;color:var(--ink2);margin:4px 0 0}
+.toolbar{display:flex;gap:8px 10px;align-items:center;flex-wrap:wrap;background:var(--card);border:1px solid var(--line);border-radius:var(--r2);padding:11px 13px;margin:16px 0 0;box-shadow:var(--sh1)}
+.fgrp{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;flex:0 0 auto}
+.tbl{font-size:12px;font-weight:550;color:var(--ink3)}
+select{font-weight:500;font-size:12.5px;line-height:1.2;font-family:inherit;padding:7px 26px 7px 10px;border:1px solid var(--ctl);border-radius:var(--r);background:var(--card) var(--chev) no-repeat right 8px center/11px;color:var(--ink);cursor:pointer;-webkit-appearance:none;appearance:none;transition:border-color .15s ease}
+select:hover{border-color:var(--ctl2)}
+select.act{border-color:var(--acc-line);background-color:var(--acc-bg);color:var(--acc-fg)}
+select:focus-visible{outline:2px solid var(--acc-fg);outline-offset:2px}
+input[type=text]{font-weight:400;font-family:inherit;border:1px solid var(--ctl);border-radius:var(--r);background:var(--card);color:var(--ink)}
+input[type=text]:focus{border-color:var(--acc-fg);outline:2px solid var(--acc-bg)}
+input.search{width:auto;flex:1;min-width:130px;margin-top:0;font-size:12.5px;padding:7px 11px}
+.chip{font-size:12px;font-weight:550;padding:5px 12px;border-radius:999px;background:var(--sunk);color:var(--ink2);cursor:pointer;border:1px solid transparent}
+.chip.on{background:var(--acc-bg);color:var(--acc-fg);border-color:var(--acc-line)}
+
+/* ---- THE FIX: the two rules a builder adds to dashboard.css (without the .fix scope) ---- */
+.fix .fgrp{min-width:0;max-width:100%}
+.fix .fgrp select{min-width:0;text-overflow:ellipsis}
+/* Not picked: an extra desktop cap on the vendor select (notes item 4). */
+.fix.dcap #fVendor-d{max-width:22rem}
+
+/* ---- Mockup frame only. Not part of the dashboard. ---- */
+.sample{font-size:13px;font-weight:600;background:var(--warn-bg);color:var(--warn-fg);border:1px solid var(--warn-line);border-radius:var(--r);padding:8px 12px;margin:0 0 16px}
+.mhead{max-width:1280px;margin:0 auto}
+.ctrls{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;margin:0 0 18px;font-size:12.5px}
+.seg{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}
+.seg>span{color:var(--ink3);font-weight:550;font-size:12px}
+.seg a{color:var(--ink2);text-decoration:none;padding:4px 10px;border-radius:999px;border:1px solid var(--line);background:var(--card)}
+.seg a[aria-current="true"]{background:var(--acc-bg);color:var(--acc-fg);border-color:var(--acc-line)}
+.seg a:focus-visible{outline:2px solid var(--acc-fg);outline-offset:2px}
+.fr{margin:0 auto 26px;max-width:1280px}
+.fr h2{font-size:14px;font-weight:600;margin:0 0 6px}
+.meas{font-size:12.5px;color:var(--ink2);margin:0 0 8px;font-variant-numeric:tabular-nums}
+.meas b{font-weight:650}
+.meas .bad{color:var(--bad-fg)}
+.meas .ok{color:var(--ok-fg)}
+.scroller{overflow-x:auto;border:1px dashed var(--ctl2);border-radius:var(--r);max-width:100%}
+.phone{width:390px;padding:22px 20px;background:var(--bg)}
+.desk{width:1280px;padding:22px 20px;background:var(--bg)}
+.tag{display:inline-block;font-size:11.5px;font-weight:600;border:1px dashed var(--ctl2);border-radius:6px;padding:1px 7px;color:var(--ink2);margin:0 0 8px}
+.tag.new{border-color:var(--acc-fg);color:var(--acc-fg)}
+.fix .tag.today,:root:not(.fix) .tag.new{display:none}
+.hide{display:none}
+.seg a#hide-dcap{border:0;background:none;padding:4px 2px;text-decoration:underline;color:var(--ink3)}
+/* Solo state: the 390 toolbar alone, as the dashboard's body, for a real page-width measurement. */
+.solo .mhead,.solo .fr.d,.solo .fr>h2,.solo .tag{display:none}
+.solo .scroller{border:0;border-radius:0;overflow:visible}
+.solo .phone{width:auto;padding:0;overflow:visible;background:none}
+.solo .fr{max-width:none;margin:0}
+</style>
+</head>
+<body>
+<div class="mhead">
+  <p class="sample">Sample. No vendor, count or figure on this page is real. Vendor names are placeholders.</p>
+  <h1 style="font-size:20px">Vendor filter width</h1>
+  <p class="sub" style="margin-bottom:14px">A vendor name over about 40 characters widened the Vendor select, so the dashboard scrolled sideways on a phone. The fix caps each toolbar group at the toolbar's width and cuts the closed select's text.</p>
+  <div class="ctrls" role="group" aria-label="Mockup states">
+    <span class="seg"><span>CSS</span><a data-k="s" data-v="fix" href="#s=fix">With fix</a><a data-k="s" data-v="today" href="#s=today">Today</a></span>
+    <span class="seg"><span>Vendor</span><a data-k="v" data-v="all" href="#v=all">All selected, long name in list</a><a data-k="v" data-v="picked" href="#v=picked">Long name selected</a><a data-k="v" data-v="short" href="#v=short">Short names only</a></span>
+    <span class="seg" id="opt-dcap"><span>Desktop cap</span><a data-k="d" data-v="none" href="#d=none">None</a><a data-k="d" data-v="cap" href="#d=cap">22rem</a><a href="#" id="hide-dcap" title="Hide this option">Hide option</a></span>
+    <span class="seg"><span>Theme</span><a data-k="t" data-v="auto" href="#t=auto">System</a><a data-k="t" data-v="light" href="#t=light">Light</a><a data-k="t" data-v="dark" href="#t=dark">Dark</a></span>
+  </div>
+</div>
+
+<section class="fr m">
+  <h2>Phone, 390 wide</h2>
+  <p class="meas" id="meas-m"></p>
+  <div class="scroller"><div class="phone" id="phone">
+    <span class="tag today">Today: Vendor select grows to its widest option</span><span class="tag new">New: group capped at toolbar width, text cut inside the select</span>
+    <div class="toolbar" id="tb-m">
+      <span class="fgrp"><span class="tbl">Sort</span>
+        <select id="fSort-m" aria-label="Sort"><option>Newest first</option><option>Oldest first</option><option>Verdict — flagged first</option><option>$ descending</option><option>$ ascending</option><option>Vendor A–Z</option></select></span>
+      <span class="fgrp"><span class="tbl">Type</span>
+        <select id="fType-m" aria-label="Type"></select></span>
+      <span class="fgrp" id="vendor-choice"><span class="tbl">Vendor</span>
+        <select id="fVendor-m" aria-label="Vendor"></select></span>
+      <input class="search" type="text" placeholder="Search document, vendor, id…" aria-label="Search">
+      <span class="chip" id="reset-m">Reset</span>
+    </div>
+  </div></div>
+</section>
+
+<section class="fr d">
+  <h2>Desktop, 1280 wide (the dashboard column is 980)</h2>
+  <p class="meas" id="meas-d"></p>
+  <div class="scroller"><div class="desk">
+    <div class="wrap">
+      <span class="tag today">Today: Vendor select grows to its widest option</span><span class="tag new">New: group capped at toolbar width, text cut inside the select</span>
+      <div class="toolbar" id="tb-d">
+        <span class="fgrp"><span class="tbl">Sort</span>
+          <select id="fSort-d" aria-label="Sort"><option>Newest first</option><option>Oldest first</option><option>Verdict — flagged first</option><option>$ descending</option><option>$ ascending</option><option>Vendor A–Z</option></select></span>
+        <span class="fgrp"><span class="tbl">Type</span>
+          <select id="fType-d" aria-label="Type"></select></span>
+        <span class="fgrp"><span class="tbl">Vendor</span>
+          <select id="fVendor-d" aria-label="Vendor"></select></span>
+        <input class="search" type="text" placeholder="Search document, vendor, id…" aria-label="Search">
+        <span class="chip" id="reset-d">Reset</span>
+      </div>
+    </div>
+  </div></div>
+</section>
+
+<script>
+(function(){
+  // Placeholder data in the shape dashboard.js opts() writes: "<name> (<count>)".
+  var LONG="Placeholder Mechanical, Electrical and Plumbing Contractors of Region 22 LLC";
+  var SHORT=[["Sample Vendor Alpha",3],["Sample Vendor Beta",2],["Sample Vendor Gamma",1]];
+  var TYPES=[["Purchase order",2],["Vendor bill",4]];
+  var DEF={s:"fix",v:"all",d:"none",t:"auto",solo:"0"};
+  function parse(){
+    var st={},k;for(k in DEF)st[k]=DEF[k];
+    location.hash.replace(/^#/,"").split("&").forEach(function(p){var kv=p.split("=");if(kv[0] in DEF&&kv[1])st[kv[0]]=decodeURIComponent(kv[1])});
+    return st;
+  }
+  function link(st,k,v){var o={},x;for(x in st)o[x]=st[x];o[k]=v;var a=[];for(x in o)if(o[x]!==DEF[x])a.push(x+"="+o[x]);return "#"+a.join("&")}
+  function opts(list,cur){
+    return '<option value="all"'+(cur==="all"?" selected":"")+'>All</option>'+list.map(function(p){
+      return '<option'+(p[0]===cur?" selected":"")+'>'+p[0]+' ('+p[1]+')</option>'}).join("");
+  }
+  function px(n){return Math.round(n)+"px"}
+  // How far any toolbar control reaches past the toolbar's inner right edge.
+  function measure(f){
+    var tb=document.getElementById("tb-"+f), cs=getComputedStyle(tb);
+    var edge=tb.getBoundingClientRect().right-parseFloat(cs.borderRightWidth)-parseFloat(cs.paddingRight), far=edge;
+    Array.prototype.forEach.call(tb.children,function(c){far=Math.max(far,c.getBoundingClientRect().right)});
+    var over=far-edge, sel=document.getElementById("fVendor-"+f);
+    document.getElementById("meas-"+f).innerHTML="Overflow past the toolbar: <b class='"+(over>0.5?"bad":"ok")+"'>"+px(over)+"</b>. Vendor select "+px(sel.getBoundingClientRect().width)+" wide. Longest name "+LONG.length+" characters.";
+  }
+  function render(){
+    var st=parse(),root=document.documentElement;
+    root.classList.toggle("fix",st.s==="fix");
+    root.classList.toggle("dcap",st.d==="cap");
+    root.classList.toggle("solo",st.solo==="1");
+    if(st.t==="auto")root.removeAttribute("data-theme");else root.setAttribute("data-theme",st.t);
+    var vend=st.v==="short"?SHORT:SHORT.concat([[LONG,2]]).sort(function(a,b){return a[0].localeCompare(b[0])});
+    var cur=st.v==="picked"?LONG:"all";
+    ["m","d"].forEach(function(f){
+      document.getElementById("fType-"+f).innerHTML=opts(TYPES,"all");
+      var vs=document.getElementById("fVendor-"+f);
+      vs.innerHTML=opts(vend,cur);
+      vs.className=cur!=="all"?"act":"";
+      document.getElementById("reset-"+f).className="chip"+(cur!=="all"?" on":"");
+    });
+    document.querySelectorAll(".seg a[data-k]").forEach(function(a){
+      a.setAttribute("href",link(st,a.dataset.k,a.dataset.v));
+      a.setAttribute("aria-current",String(st[a.dataset.k]===a.dataset.v));
+    });
+    if(st.solo==="1"){
+      var se=document.scrollingElement;
+      document.getElementById("meas-m").innerHTML="Page overflow at "+innerWidth+" wide: <b class='"+(se.scrollWidth>innerWidth?"bad":"ok")+"'>"+px(se.scrollWidth-innerWidth)+"</b>. "+(st.s==="fix"?"With fix.":"Today.");
+    }else{
+      measure("m");
+      measure("d");
+    }
+  }
+  document.getElementById("hide-dcap").addEventListener("click",function(e){e.preventDefault();document.getElementById("opt-dcap").classList.add("hide");location.hash=link(parse(),"d","none")});
+  addEventListener("hashchange",render);
+  render();
+})();
+</script>
+</body>
+</html>

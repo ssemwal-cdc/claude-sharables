@@ -1,1 +1,0 @@
-- netsuite-vendor-dropdown-scroll: At 390px the NetSuite dashboard scrolls sideways by 50px, because a long vendor name widens the Vendor dropdown. Source: an older design review, before PR #69 (the item labels change). Not re-measured here. Seen: 2026-12-03 x1

@@ -1,11 +1,11 @@
 ---
 name: netsuite-approval-double-check
-description: v55 — Financial double-check of the NetSuite bills, purchase orders and change orders in your approval queue. Published to a live dashboard widget in chat. Trigger on "run my approval check," "check my NetSuite queue," or "double check my bills". Also trigger on "review my change orders to approve", "run the daily approval review", or any mention of the NetSuite approval dashboard, items pending approval, the dashboard's re-run button, or a request for a fresh snapshot of the queue. Reads each attachment in the page without downloading it. Verifies the math and the support. Cross-checks the real purchase order and billing history. Publishes a clear, history open or flagged verdict per item. Read-only: no approve, approve with notes, or reject. No write to NetSuite by connector or UI. No decision controls on the dashboard. Every verdict is a recommendation. The approval stays yours to make in NetSuite.
+description: v56 — Financial double-check of the NetSuite bills, purchase orders and change orders in your approval queue. Published to a live dashboard widget in chat. Trigger on "run my approval check," "check my NetSuite queue," or "double check my bills". Also trigger on "review my change orders to approve", "run the daily approval review", or any mention of the NetSuite approval dashboard, items pending approval, the dashboard's re-run button, or a request for a fresh snapshot of the queue. Reads each attachment in the page without downloading it. Verifies the math and the support. Cross-checks the real purchase order and billing history. Publishes a clear, history open or flagged verdict per item. Read-only: no approve, approve with notes, or reject. No write to NetSuite by connector or UI. No decision controls on the dashboard. Every verdict is a recommendation. The approval stays yours to make in NetSuite.
 ---
 
 # NetSuite Approval Double-Check
 
-**Skill version 55 — 2026-12-03.** This installed file is a snapshot. The current number is the Version column of the repo README on GitHub, at github.com/ssemwal-cdc/claude-sharables. When asked for the version, report this line and leave the comparison to the reader. A higher number there means that this copy is stale, and the fix is updating or reinstalling the plugin. Never add a version field to `plugin.json`.
+**Skill version 56 — 2026-12-06.** This installed file is a snapshot. The current number is the Version column of the repo README on GitHub, at github.com/ssemwal-cdc/claude-sharables. When asked for the version, report this line and leave the comparison to the reader. A higher number there means that this copy is stale, and the fix is updating or reinstalling the plugin. Never add a version field to `plugin.json`.
 
 Review every bill, purchase order and change order in the user's NetSuite approval queue. Verify each item's math and the adequacy of its supporting document. Cross-check against the real purchase order and billing history. Publish a per-item verdict to the dashboard. Output goes to an inline dashboard widget, not to chat. The final reply in chat is one headline line.
 
@@ -89,13 +89,13 @@ The `chmod` is required, not tidiness. The plugin's installed script is read-onl
 3. **Use the existing workspace copy and say so, once**, naming the file's modification date from `ls -l` near the headline. Then carry on. Do not stop the run over it. The verdicts are current either way. One file is never a mix of versions. A stale copy is the only lag, and the version readback below catches it. If that names an older version, report the dashboard as built from older code. When the plugin side cannot be read, say that the copy is unverified. Give the findings in the reply.
 
 - **On a first run there are no existing copies, so rung 3 is not available.** If rungs 1 and 2 both fail on a first run, say exactly that. Stop before Step 7. There is no page to publish. Inventing one is forbidden. Expect this case on Cowork.
-- **This plugin ships layout template `v24`. Confirm the sync landed by reading the script's version back:**
+- **This plugin ships layout template `v25`. Confirm the sync landed by reading the script's version back:**
 
 ```bash
 grep -o '^TEMPLATE_VERSION = "v[0-9]*"' "<workspace>/NetSuite Approval Checks/publish_dashboard.py"
 ```
 
-If that does not say `v24`, say so once near the headline, naming both versions, and carry on. This is the only check that can see a uniformly stale workspace.
+If that does not say `v25`, say so once near the headline, naming both versions, and carry on. This is the only check that can see a uniformly stale workspace.
 
 - **Compare the copy with the plugin's.** Where the shell sees the plugin:
 

@@ -25,6 +25,7 @@ Run standalone:
 validate.py imports run() and folds any problems into the build gate.
 """
 import os
+import posixpath
 import re
 import subprocess
 import sys
@@ -129,7 +130,7 @@ def run(base_ref=None):
                 f"the skill version stayed at {old} - bump it past {old} in this commit. "
                 f"See D43, four synced version sites."
             )
-        problems += _template_problems(plugin, skill, changed, renamed_from,
+        problems += _template_problems(plugin, skill, base_md, changed,
                                        merge_base.stdout.strip())
     return problems, ""
 
@@ -151,20 +152,32 @@ def _template_version_at(ref, path):
     return m.group(1) if m else None
 
 
-def _template_problems(plugin, skill, changed, renamed_from, merge_base):
+def _template_problems(plugin, skill, base_md, changed, merge_base):
     """A dashboard asset changed but TEMPLATE_VERSION did not: a stale workspace copy then
-    passes the template-version check unnoticed (D88, the bump is a check, not a habit)."""
+    passes the template-version check unnoticed (D88, the bump is a check, not a habit).
+
+    The asset is tested at its new path and, for a rename, at its old path inside the base
+    skill folder, so renaming dashboard.css away with edits still counts. The base script is
+    read from the base SKILL.md's folder, so a moved skill whose script git shows as added
+    still compares against the version it had."""
     assets = f"plugins/{plugin}/skills/{skill}/assets/"
-    hit = [paths[-1] for status, *paths in changed
-           if status != "R100" and paths[-1].startswith(assets)
-           and paths[-1][len(assets):] in DASHBOARD_ASSETS]
+    base_assets = f"{posixpath.dirname(base_md)}/assets/"
+    hit = []
+    for status, *paths in changed:
+        if status == "R100":
+            continue  # a pure move changes no content
+        sides = [(paths[-1], assets)]
+        if status.startswith("R"):
+            sides.append((paths[0], base_assets))
+        hit += [p for p, prefix in sides
+                if p.startswith(prefix) and p[len(prefix):] in DASHBOARD_ASSETS]
     if not hit:
         return []
     script = assets + "publish_dashboard.py"
     new = _template_version_at(None, script)
     if new is None:
         return []  # no readable constant: check_template_versions reports a missing site
-    old = _template_version_at(merge_base, renamed_from.get(script, script))
+    old = _template_version_at(merge_base, base_assets + "publish_dashboard.py")
     if old != new:
         return []
     return [

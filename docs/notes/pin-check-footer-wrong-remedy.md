@@ -1,0 +1,1 @@
+- pin-check-footer-wrong-remedy: scripts/shared_blocks.py --check prints one footer after its FAIL list (line 965): "Fix the canonical file in plugins/_shared/ and run --sync". That fix cannot clear an unknown pin read under CI, which collect_problems (line 925) counts as a problem. Source: PR 81 round 1 review. Seen: 2026-12-06 x1

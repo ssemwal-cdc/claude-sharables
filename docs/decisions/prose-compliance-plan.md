@@ -34,7 +34,7 @@ This is a prose redo.
 
 ```
 CLAUDE.md            index. Rules as one line each, with a record id. Target: 150 lines or fewer.
-decisions/           one file per decision. Filename is the slug.
+docs/decisions/      one file per decision. Filename is the slug.
 findings/            one file per observed defect or measurement.
 gaps/                one file per unobserved claim or unfired branch.
 Decision index (D82, hooks and checks pass)  id, slug, title, status, one line each. Same for findings/ and gaps/.
@@ -88,15 +88,15 @@ supersedes: <id>       # optional
 
 | Lines | Section | Goes to |
 |---|---|---|
-| 12-53 | Org protocol does not apply here | `decisions/org-protocol-override` plus one index line |
+| 12-53 | Org protocol does not apply here | D79, repo workflow beats org protocol, plus one index line |
 | 57-188 | Adding a plugin, steps 1-7 | Index keeps the seven steps as one line each. Layout and manifest facts stay in the index. Each trap cited from step 6 becomes a finding |
-| 190-268 | The prerequisite test | `decisions/prerequisite-bucket`. Index keeps the three-row pre-decided table |
+| 190-268 | The prerequisite test | D56, plugins are prerequisite buckets. Index keeps the three-row pre-decided table |
 | 272-303 | Two other files | Replaced by the three `_index.md` files |
-| 305-434 | Shared blocks | `decisions/shared-blocks` plus `findings/dashboard-drift-six-defects`. Index keeps the two commands |
+| 305-434 | Shared blocks | D58, sync shared blocks from canonical, plus F120, six defects from one-sided drift. Index keeps the two commands |
 | 436-2091 | Traps | One finding per trap. About 60 records. The index keeps none of them |
-| 2093-2166 | Versioning and version lines | `decisions/no-version-field`, `decisions/skill-version-lines`. Index keeps the four-site rule as one line |
+| 2093-2166 | Versioning and version lines | D9, no version field anywhere; D43, four synced version sites. Index keeps the four-site rule as one line |
 | 2168-2206 | House conventions | One decision per convention. Index keeps one line each |
-| 2208-2249 | Repo facts | Stays in the index. `decisions/public-repo` holds the argument |
+| 2208-2249 | Repo facts | Stays in the index. D13, keep this repo public, holds the argument |
 | 2251-2272 | Do not | Stays in the index, each line citing its decision |
 | 2274-2290 | Skill invocation | `findings/skill-invocation-verified` |
 
@@ -120,10 +120,10 @@ Each is a repo sentence that breaks a mandate sentence. Line numbers are as of `
 |---|---|---|
 | `CLAUDE.md:1938` | "wait and re-check" is a waiter loop | Report `still propagating` once and end the round |
 | `CLAUDE.md:146` | "Ignore it" discards a command's output | Record the warning as expected |
-| `CLAUDE.md:2222` | "Do not propose going private" forbids the mandate's review move | Point at the argument in `decisions/public-repo` and invite challenge of the argument |
+| `CLAUDE.md:2222` | "Do not propose going private" forbids the mandate's review move | Point at the argument in D13, keep this repo public, and invite challenge of the argument |
 | `CLAUDE.md:259` | Multi-skill plugin is a documented standard the validator blocks | Mark the standard `unbuilt` in `gaps/` until the check is widened |
 | `CLAUDE.md:1642, 2068` | Bare commit SHAs | Add a gloss to each |
-| `CLAUDE.md:421` | Silence about skipped `core` checks | Keep. Record as `decisions/silent-connector-absence`, a named exception, argument attached |
+| `CLAUDE.md:421` | Silence about skipped `core` checks | Keep. Record as D69, silence on an absent connector, a named exception, argument attached |
 | `README.md:162` | "enforces everything" is false. 2 of about 28 published strings are checked | State what `validate.py` checks. Say the rest is unchecked |
 | `README.md:36` compared to `:121` | Auto sync "leave checked" compared to "off by default" | One statement, verified against the Add dialog |
 | `README.md:34` compared to `:86` | Cowork "works differently" compared to "the same way" | Delete one |
@@ -148,8 +148,8 @@ Each is a repo sentence that breaks a mandate sentence. Line numbers are as of `
 
 | Lane | Work | Files | Depends on |
 |---|---|---|---|
-| 1a | Records from `CLAUDE.md`. Rewrite `CLAUDE.md` as the index | `CLAUDE.md`, `decisions/`, `findings/` | none |
-| 1b | Records from `prose.md`. Remove `prose.md`. Write the four deferred decisions | `prose.md`, `decisions/`, `findings/`, `gaps/` | none |
+| 1a | Records from `CLAUDE.md`. Rewrite `CLAUDE.md` as the index | `CLAUDE.md`, `docs/decisions/`, `findings/` | none |
+| 1b | Records from `prose.md`. Remove `prose.md`. Write the four deferred decisions | `prose.md`, `docs/decisions/`, `findings/`, `gaps/` | none |
 | 2 | README STE rewrite and the content fixes above. Cite records by `D‹slug›` | three `README.md`, `marketplace.json` description | records its lanes created |
 | 3 | Integration. Generate the three `_index.md` files from frontmatter. Claim ids at merge. Rewrite `‹slug›` citations to numbers | all | lanes 1a, 1b, 2 merged |
 
@@ -161,7 +161,7 @@ branch `claude/eloquent-mccarthy-ji1fp1`. No lane writes an `_index.md`. Lane 3 
 - `python3 scripts/validate.py` is green. The index still names both plugins.
 - `CLAUDE.md` is 150 lines or fewer. `prose.md` does not exist.
 - `grep -rn "prose.md\|CLAUDE.md#\|see Step" *.md plugins/*/README.md` returns nothing.
-- Every file under `decisions/`, `findings/`, `gaps/` has the frontmatter above.
+- Every file under `docs/decisions/`, `findings/`, `gaps/` has the frontmatter above.
 - Every record is cited from an index or from another record.
 - No sentence in the five files exceeds 30 words. Median is 20 or fewer. Measured by a
   scratch script and reported with the round, not committed.

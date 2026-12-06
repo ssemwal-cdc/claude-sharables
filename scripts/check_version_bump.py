@@ -14,6 +14,10 @@ is compared against its old path on the base, so a move does not escape the rule
 skill absent from the base, and not the target of a rename, is new: it must carry
 version 1 (D43, "A new skill starts at version 1.").
 
+A skill whose dashboard.css, dashboard.js or dashboard_template.html changed must also
+change TEMPLATE_VERSION in its assets/publish_dashboard.py (D88, the version bump is a
+check, not a habit). Otherwise a stale workspace copy passes the template check.
+
 Run standalone:
 
     python3 scripts/check_version_bump.py [base-ref]
@@ -25,9 +29,13 @@ import re
 import subprocess
 import sys
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from shared_blocks import SCRIPT_TPL_VER  # noqa: E402 - the one reader of TEMPLATE_VERSION
+
+REPO =os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 VERSION_RE = re.compile(r"^\*\*Skill version (\d+) — \d{4}-\d{2}-\d{2}\.\*\*", re.M)
 SKILL_PATH_RE = re.compile(r"^plugins/([^/]+)/skills/([^/]+)/")
+DASHBOARD_ASSETS = ("dashboard.css", "dashboard.js", "dashboard_template.html")
 
 
 def _git(*args):
@@ -121,7 +129,49 @@ def run(base_ref=None):
                 f"the skill version stayed at {old} - bump it past {old} in this commit. "
                 f"See D43, four synced version sites."
             )
+        problems += _template_problems(plugin, skill, changed, renamed_from,
+                                       merge_base.stdout.strip())
     return problems, ""
+
+
+def _template_version_at(ref, path):
+    """Return TEMPLATE_VERSION the publish script carries at ref (None: the tree), or None."""
+    if ref is None:
+        full = os.path.join(REPO, path)
+        if not os.path.isfile(full):
+            return None
+        with open(full, encoding="utf-8") as fh:
+            text = fh.read()
+    else:
+        shown = _git("show", f"{ref}:{path}")
+        if shown.returncode != 0:
+            return None
+        text = shown.stdout
+    m = SCRIPT_TPL_VER.search(text)
+    return m.group(1) if m else None
+
+
+def _template_problems(plugin, skill, changed, renamed_from, merge_base):
+    """A dashboard asset changed but TEMPLATE_VERSION did not: a stale workspace copy then
+    passes the template-version check unnoticed (D88, the bump is a check, not a habit)."""
+    assets = f"plugins/{plugin}/skills/{skill}/assets/"
+    hit = [paths[-1] for status, *paths in changed
+           if status != "R100" and paths[-1].startswith(assets)
+           and paths[-1][len(assets):] in DASHBOARD_ASSETS]
+    if not hit:
+        return []
+    script = assets + "publish_dashboard.py"
+    new = _template_version_at(None, script)
+    if new is None:
+        return []  # no readable constant: check_template_versions reports a missing site
+    old = _template_version_at(merge_base, renamed_from.get(script, script))
+    if old != new:
+        return []
+    return [
+        f"{plugin}/{skill} changed {hit[0]} but TEMPLATE_VERSION stayed at {old} in "
+        f"{script} - bump it in this commit, with the template marker and SKILL.md. "
+        f"See D88, the version bump is a check, and D43, four synced version sites."
+    ]
 
 
 if __name__ == "__main__":

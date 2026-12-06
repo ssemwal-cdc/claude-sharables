@@ -22,6 +22,8 @@ Contract the builder implements:
   and never fail. validate.yml's shots job checks out shallow and runs validate.py, so this is routine.
 - A copy with no .git cannot read the sha either. It reports "unknown" the same way, never "does not
   exist", which is the full-clone refusal.
+- A real repo (it has .git) whose git cannot answer reads a missing pin as "does not exist", never
+  unknown. Only a copy with no repo at all is unknown.
 - Controls pass on the old code by design. They hold the no-false-alarm side, so a naive scan fails them.
 - Ruling 2026-11-11: CDN URLs anywhere in a shell are checked, including inside a <script> body. A
   shell's external <script src> and <link href> must be the pin URL, or the placeholder @__PIN_SHA__
@@ -53,6 +55,7 @@ Contract the builder implements:
 """
 import base64
 import hashlib
+import importlib.util
 import io
 import os
 import re
@@ -1055,6 +1058,42 @@ def v_good_pin(run):
     return ("refused the correct probe pin: " + named[0][:200]) if named else None
 
 
+def _checker_module():
+    """shared_blocks.py imported in-process, so a case can patch its git helper. Import has no side effects."""
+    spec = importlib.util.spec_from_file_location("shared_blocks_under_test", CHECKER)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def g_git_cannot_answer(run):
+    """A real repo (it has .git) whose git cannot answer: every rev-parse fails. The pin's commit is
+    absent, so the check must refuse it as not existing. The pin reads unknown only for a copy with no
+    repo at all, and this repo has one."""
+    repo = _pinned(run, "git-cannot-answer", lambda r, s: _pair(r, s, css_sha=FAKE_SHA, js_sha=FAKE_SHA))
+    _expect(os.path.isdir(os.path.join(repo, ".git")), "the fixture has no .git")
+    mod = _checker_module()
+    real = mod._git
+
+    def cannot_answer(root, *args):
+        if args and args[0] == "rev-parse":
+            return 128, b""
+        return real(root, *args)
+
+    saved = {k: os.environ.pop(k) for k in _GIT_ENV_DROP if k in os.environ}
+    mod._git = cannot_answer
+    try:
+        results = mod.check_asset_pins(root=repo)
+    finally:
+        mod._git = real
+        os.environ.update(saved)
+    unknown = [m for st, m in results if st == "unknown"]
+    if unknown:
+        return "reads unknown where git cannot answer a real repo: " + unknown[0][:200]
+    absent = [m for st, m in results if st == "fail" and "does not exist" in m]
+    return None if absent else "no refusal says the pin does not exist in the repo git cannot answer"
+
+
 PINS = [
     ("control: --pin fills the tag placeholders, then --check passes", p_fills_tags),
     ("--pin keeps exactly one integrity attribute on an unquoted integrity", p_unquoted_integrity),
@@ -1065,6 +1104,7 @@ PINS = [
      p_loader_comments_offsets),
     ("validate.py exits 1 on a short pin and names it", v_short_pin),
     ("control: validate.py does not refuse a correct pin on the same tree", v_good_pin),
+    ("a real repo whose git cannot answer reads a missing pin as absent, not unknown", g_git_cannot_answer),
 ]
 
 

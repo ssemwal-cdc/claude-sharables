@@ -20,6 +20,8 @@ Contract the builder implements:
     crossorigin missing ....... "crossorigin"
 - A shallow clone that cannot read the sha reports "unknown" as a note and exits 0. It is never ok
   and never fail. validate.yml's shots job checks out shallow and runs validate.py, so this is routine.
+- A copy with no .git cannot read the sha either. It reports "unknown" the same way, never "does not
+  exist", which is the full-clone refusal.
 - Controls pass on the old code by design. They hold the no-false-alarm side, so a naive scan fails them.
 - Ruling 2026-11-11: CDN URLs anywhere in a shell are checked, including inside a <script> body. A
   shell's external <script src> and <link href> must be the pin URL, or the placeholder @__PIN_SHA__
@@ -125,6 +127,17 @@ def _git(cwd, *args):
     if p.returncode:
         raise RuntimeError("git %s: %s" % (" ".join(args), p.stderr.decode("utf-8", "replace").strip()))
     return p.stdout
+
+
+_GIT_ENV_DROP = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_CEILING_DIRECTORIES")
+
+
+def _run_env(repo):
+    """The caller's environment without the variables that would point git at another repo. Git's
+    upward search for a .git stops at the repo's parent, so a copy with no .git finds no outer one."""
+    env = {k: v for k, v in os.environ.items() if k not in _GIT_ENV_DROP}
+    env["GIT_CEILING_DIRECTORIES"] = os.path.dirname(repo).replace(os.sep, "/")
+    return env
 
 
 def _head(repo):
@@ -619,9 +632,16 @@ def c_style_plain(run):
 
 # ----------------------------------------------------------------- shallow (unknown, not fail)
 
-def c_shallow(run):
-    origin, base = _base(run, "origin")
+def _pinned_origin(run, name):
+    """The shared step for the unreadable-pin cases: a repo whose one shell pins the repo's own base
+    commit. Returns (repo, base sha). Each case makes the copy it needs from it."""
+    origin, base = _base(run, name)
     _template_on(origin, {"p": _pair(origin, base)})
+    return origin, base
+
+
+def c_shallow(run):
+    origin, base = _pinned_origin(run, "origin")
     shallow = os.path.join(run, "shallow")
     _git(run, "clone", "-q", "--depth", "1", Path(origin).as_uri(), shallow)
     _expect(_git(shallow, "rev-parse", "--is-shallow-repository").strip() == b"true",
@@ -632,11 +652,24 @@ def c_shallow(run):
     return shallow
 
 
+def c_no_git(run):
+    """A copy of the pinned tree with no .git, the way a red-run copy is made. The pin is real in the
+    repo the copy came from, but a copy with no .git cannot read it, so the check must say unknown."""
+    origin, _base_sha = _pinned_origin(run, "no-git-origin")
+    dest = os.path.join(run, "no-git")
+    shutil.copytree(origin, dest, ignore=shutil.ignore_patterns(".git"))
+    _expect(not os.path.exists(os.path.join(dest, ".git")), "the copy kept its .git")
+    _expect(subprocess.run(["git", "rev-parse", "--git-dir"], cwd=dest, env=_run_env(dest),
+                           capture_output=True).returncode != 0,
+            "git finds a repository above the copy")
+    return dest
+
+
 # ----------------------------------------------------------------- the runner
 
 def _check(repo):
     p = subprocess.run([sys.executable, os.path.join(repo, "scripts", "shared_blocks.py"), "--check"],
-                       cwd=repo, capture_output=True)
+                       cwd=repo, capture_output=True, env=_run_env(repo))
     return p.returncode, (p.stdout + p.stderr).decode("utf-8", "replace")
 
 
@@ -663,8 +696,12 @@ def _verdict(rc, out, want):
         if rc != 0:
             return "refused a placeholder pin: exit %d (%s)" % (rc, _first_refusal(out))
         return None if "unpinned" in out else "the placeholder pin gives no note that says unpinned"
+    # a clone that cannot read a pin cannot say it is absent: "does not exist" is a fail, never a note
+    absent = [l.strip() for l in out.splitlines() if "does not exist" in l]
+    if absent:
+        return "says a pin does not exist where the clone cannot read it: " + absent[0][:200]
     if rc != 0:
-        return "failed where it should only note: exit %d, want 0" % rc
+        return "failed where it should only note: exit %d, want 0 (%s)" % (rc, _first_refusal(out))
     return None if "unknown" in out else "the output does not say unknown"
 
 
@@ -748,6 +785,8 @@ CASES = [
     ("minified @import\"x.css\" in a shell style is refused", c_import_minified, ("refuse", "@import")),
     ("control: a shell style body with no @import passes", c_style_plain, ("pass",)),
     ("shallow clone that cannot read the pinned sha reports unknown, not fail", c_shallow,
+     ("unknown",)),
+    ("a copy with no .git reports unknown, never that a pin does not exist", c_no_git,
      ("unknown",)),
     # Loader bodies: a comment is not code (F2). Red on the old code: it reads the comment.
     ("a loader whose integrity is only in a block comment is refused: no integrity is set",

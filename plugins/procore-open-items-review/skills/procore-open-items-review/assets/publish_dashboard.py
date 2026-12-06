@@ -969,7 +969,7 @@ try{Object.defineProperty(window,"__dashOK",{configurable:true,
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",start);else start();
 })();
 </script>
-<link rel="stylesheet" data-dash="css" href="https://cdn.jsdelivr.net/gh/ssemwal-cdc/claude-sharables@723856faecac1e1ce9bff3ba94da7f1082f8284d/plugins/procore-open-items-review/skills/procore-open-items-review/assets/dashboard.css" integrity="sha384-+t6MQCet/tjm/AWyWU8oBMTnaVkIGKBII014/avUxSXO/S1Lx+l2i+J1Qf6TpvVL" crossorigin="anonymous" onload="__dashSettle()" onerror="__dashSettle(1)">
+<link rel="stylesheet" data-dash="css" href="https://cdn.jsdelivr.net/gh/ssemwal-cdc/claude-sharables@cb2e763d555704851b0275c682993f8f6598b54b/plugins/procore-open-items-review/skills/procore-open-items-review/assets/dashboard.css" integrity="sha384-+t6MQCet/tjm/AWyWU8oBMTnaVkIGKBII014/avUxSXO/S1Lx+l2i+J1Qf6TpvVL" crossorigin="anonymous" onload="__dashSettle()" onerror="__dashSettle(1)">
 </head>
 <body>
 <div class="wrap">
@@ -1028,7 +1028,7 @@ var REVIEW=/*__REVIEW_DATA__*/{"lastRun":"","lastRunISO":"","suppressed":0,"conf
 </script>
 <script id="dash-loader">
 (function(){var s=document.createElement("script");
-s.src="https://cdn.jsdelivr.net/gh/ssemwal-cdc/claude-sharables@723856faecac1e1ce9bff3ba94da7f1082f8284d/plugins/procore-open-items-review/skills/procore-open-items-review/assets/dashboard.js";
+s.src="https://cdn.jsdelivr.net/gh/ssemwal-cdc/claude-sharables@cb2e763d555704851b0275c682993f8f6598b54b/plugins/procore-open-items-review/skills/procore-open-items-review/assets/dashboard.js";
 s.integrity="sha384-7o9Sj58xa8vftIfzazpeZqX6ypYVvYr0t4oGCH6OaLKKp2jObYmw/JLq3aFdn/Dd";
 s.crossOrigin="anonymous";
 s.setAttribute("data-dash","js");

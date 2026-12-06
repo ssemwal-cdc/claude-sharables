@@ -2,7 +2,7 @@
 
 Mockup: `docs/design/netsuite-toolbar-vendor.html`. Screen: the NetSuite approval dashboard
 toolbar (skill `netsuite-approval-double-check`, assets `dashboard_template.html` and
-`dashboard.css`, layout template v24).
+`dashboard.css`, layout template v25).
 
 Sizes drawn: 390 wide and 1280 wide (the dashboard column is 980). `layout.py devices` reads
 "unknown" for this repo, so both sizes come from the brief. Themes: light and dark.

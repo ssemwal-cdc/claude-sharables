@@ -30,10 +30,16 @@ def _skill_md(repo, plugin, skill, version, body="body"):
                  + "".join(f"line {i}\n" for i in range(20)))
 
 
+def _write(repo, rel, text):
+    path = os.path.join(repo, rel)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(text)
+
+
 def _asset(repo, skill_dir, text):
-    os.makedirs(os.path.join(repo, skill_dir, "assets"), exist_ok=True)
-    with open(os.path.join(repo, skill_dir, "assets", "a.txt"), "w", encoding="utf-8") as fh:
-        fh.write(text + "\n" + "".join(f"asset {i}\n" for i in range(20)))
+    _write(repo, os.path.join(skill_dir, "assets", "a.txt"),
+           text + "\n" + "".join(f"asset {i}\n" for i in range(20)))
 
 
 def _clear_readonly(func, path, _exc):
@@ -118,7 +124,30 @@ def move_in_retired(repo):
     _mv(repo, "actionable-retired", "plugins/p/skills/r")
 
 
-# want_problem: False, True, or a substring the problems must contain
+def dashboard_base(repo):  # base: the skill ships a dashboard, its template at v24
+    _write(repo, "plugins/p/skills/s/assets/publish_dashboard.py", 'TEMPLATE_VERSION = "v24"\n')
+    _write(repo, "plugins/p/skills/s/assets/dashboard.css", "body { margin: 0; }\n")
+
+
+def dashboard_css_no_template_bump(repo):
+    _write(repo, "plugins/p/skills/s/assets/dashboard.css", "body { margin: 8px; }\n")
+    _skill_md(repo, "p", "s", 4, body="changed")  # the skill bump the check already requires
+
+
+def dashboard_css_template_bump(repo):
+    dashboard_css_no_template_bump(repo)
+    _write(repo, "plugins/p/skills/s/assets/publish_dashboard.py", 'TEMPLATE_VERSION = "v25"\n')
+
+
+def _names(want, problems):
+    """A substring must appear in the problems joined. A tuple (scope, subject) must appear
+    together in one problem, so the subject is checked against the scope it belongs to."""
+    if isinstance(want, str):
+        return want in " ".join(problems)
+    return any(all(part in msg for part in want) for msg in problems)
+
+
+# want_problem: False, True, a substring the problems must contain, or a tuple of parts one problem must contain
 CASES = [
     ("a skill dir renamed + changed, no bump", rename_skill(3), "p/s -> p/s2 changed"),
     ("b skill dir renamed + changed, bumped", rename_skill(4), False),
@@ -132,23 +161,29 @@ CASES = [
     ("h skill deleted", delete_skill, False),
     ("i skill moved in from outside plugins/*/skills/*, no bump", move_in_retired,
      "actionable-retired/SKILL.md -> p/r changed", retired_skill),
+    ("j dashboard asset changed, skill bumped, TEMPLATE_VERSION not bumped", dashboard_css_no_template_bump,
+     ("p/s", "TEMPLATE_VERSION"), dashboard_base),
+    ("k dashboard asset changed, skill and TEMPLATE_VERSION bumped", dashboard_css_template_bump,
+     False, dashboard_base),
 ]
 
 if __name__ == "__main__":
-    failed = []
+    failed, errors = [], []
     for name, feature, want_problem, *base in CASES:
         try:
             problems = _case(feature, *base)
-        except Exception as e:  # a crash in run() is a failed case, not a traceback
-            failed.append(f"{name}: raised {e!r}")
+        except Exception as e:  # a crash in run() is an ERROR line, never a FAIL: red-run counts only FAIL lines as red
+            errors.append(f"{name}: raised {e!r}")
             continue
         ok = bool(problems) == bool(want_problem) and (
-            not isinstance(want_problem, str) or want_problem in " ".join(problems))
+            not isinstance(want_problem, (str, tuple)) or _names(want_problem, problems))
         if not ok:
             failed.append(f"{name}: want problem={want_problem}, got {problems}")
-    if failed:
-        print(f"FAILED ({len(failed)}):")
-        for f in failed:
-            print(f"  - {f}")
+    for line in failed:
+        print(f"FAIL: {line}")
+    for line in errors:
+        print(f"ERROR: {line}")
+    if failed or errors:
+        print(f"FAILED {len(failed) + len(errors)} of {len(CASES)} version-bump cases")
         sys.exit(1)
     print(f"OK: {len(CASES)} version-bump cases")

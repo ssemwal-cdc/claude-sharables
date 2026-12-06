@@ -603,7 +603,8 @@ def _check_url(root, where, url, tag=None, attrs=None, own=""):
     shallow = _git(root, "rev-parse", "--is-shallow-repository")[1].strip() == b"true"
     have = _git(root, "cat-file", "-e", sha + "^{commit}")[0]
     # a copy with no .git cannot read any commit, so a missing pin there is unknown, not absent
-    no_repo = have not in (None, 0) and _git(root, "rev-parse", "--git-dir")[0] != 0
+    # .git is a dir in a clone and a file in a worktree; either one means a repo is there
+    no_repo = have not in (None, 0) and not os.path.exists(os.path.join(root, ".git"))
     if have is None or (have != 0 and (shallow or no_repo)):
         return out + [("unknown", "%s: unknown whether pin %s is valid; this clone is shallow or has no git" % (where, sha[:12]))]
     if have != 0:

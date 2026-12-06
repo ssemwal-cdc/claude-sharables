@@ -124,30 +124,110 @@ def move_in_retired(repo):
     _mv(repo, "actionable-retired", "plugins/p/skills/r")
 
 
-def dashboard_base(repo):  # base: the skill ships a dashboard, its template at v24
-    _write(repo, "plugins/p/skills/s/assets/publish_dashboard.py", 'TEMPLATE_VERSION = "v24"\n')
-    _write(repo, "plugins/p/skills/s/assets/dashboard.css", "body { margin: 0; }\n")
+CSS_BASE = "".join(f".rule-{i} {{ margin: {i}px; }}\n" for i in range(20))  # long enough that one edit reads as a rename
+CSS_EDITED = CSS_BASE.replace(".rule-3 { margin: 3px; }", ".rule-3 { margin: 9px; }")
+PUBLISH_BASE = 'TEMPLATE_VERSION = "v24"\n' + "".join(f"OLD_{i} = {i}\n" for i in range(30))
+PUBLISH_REWRITTEN = 'TEMPLATE_VERSION = "v24"\n' + "".join(f"NEW_{i} = {i * 7}\n" for i in range(30))
+
+
+def _dashboard(repo, skill, css=CSS_BASE):
+    """One home for a skill's dashboard files: its publish script at v24, and its CSS."""
+    _write(repo, f"plugins/p/skills/{skill}/assets/publish_dashboard.py", PUBLISH_BASE)
+    _write(repo, f"plugins/p/skills/{skill}/assets/dashboard.css", css)
+
+
+def dashboard_base(repo):  # base: skill s ships a dashboard, its template at v24
+    _dashboard(repo, "s")
 
 
 def dashboard_css_no_template_bump(repo):
-    _write(repo, "plugins/p/skills/s/assets/dashboard.css", "body { margin: 8px; }\n")
+    _write(repo, "plugins/p/skills/s/assets/dashboard.css", CSS_EDITED)
     _skill_md(repo, "p", "s", 4, body="changed")  # the skill bump the check already requires
 
 
 def dashboard_css_template_bump(repo):
     dashboard_css_no_template_bump(repo)
-    _write(repo, "plugins/p/skills/s/assets/publish_dashboard.py", 'TEMPLATE_VERSION = "v25"\n')
+    _write(repo, "plugins/p/skills/s/assets/publish_dashboard.py", PUBLISH_BASE.replace("v24", "v25"))
+
+
+def dashboard_css_renamed_and_edited(repo):  # F1: dashboard.css renamed away, one line edited
+    _mv(repo, "plugins/p/skills/s/assets/dashboard.css", "plugins/p/skills/s/assets/dashboard_old.css")
+    _write(repo, "plugins/p/skills/s/assets/dashboard_old.css", CSS_EDITED)
+    _skill_md(repo, "p", "s", 4, body="changed")
+
+
+def skill_moved_and_template_rewritten(repo):  # F2: folder moved, publish script rewritten past the rename threshold
+    _mv(repo, "plugins/p/skills/s", "plugins/p/skills/s2")
+    _skill_md(repo, "p", "s2", 4)  # SKILL.md renamed, with the skill bump the check requires
+    _write(repo, "plugins/p/skills/s2/assets/publish_dashboard.py", PUBLISH_REWRITTEN)
+    _write(repo, "plugins/p/skills/s2/assets/dashboard.css", CSS_EDITED)
+
+
+def readme_in_assets(repo):  # allow: a README beside the dashboard, skill bumped
+    _write(repo, "plugins/p/skills/s/assets/README.md", "notes for the workspace owner\n")
+    _skill_md(repo, "p", "s", 4, body="changed")
+
+
+def scheduled_base(repo):  # base: the dashboard, and its scheduled prompt beside it
+    dashboard_base(repo)
+    _write(repo, "plugins/p/skills/s/assets/scheduled_prompt.md", "run the review\n")
+
+
+def scheduled_prompt_changed(repo):  # allow: the scheduled prompt is not a dashboard asset
+    _write(repo, "plugins/p/skills/s/assets/scheduled_prompt.md", "run the review, second version\n")
+    _skill_md(repo, "p", "s", 4, body="changed")
+
+
+def legacy_css_base(repo):  # base: the template, with its CSS under the old name
+    _write(repo, "plugins/p/skills/s/assets/publish_dashboard.py", PUBLISH_BASE)
+    _write(repo, "plugins/p/skills/s/assets/dashboard_old.css", CSS_BASE)
+
+
+def css_renamed_into_dashboard(repo):  # allow: dashboard_old.css renamed to dashboard.css, content unchanged
+    _mv(repo, "plugins/p/skills/s/assets/dashboard_old.css", "plugins/p/skills/s/assets/dashboard.css")
+    _skill_md(repo, "p", "s", 4, body="changed")
+
+
+def no_publish_base(repo):  # base: skill t ships a dashboard CSS and no publish script
+    _skill_md(repo, "p", "t", 3)
+    _write(repo, "plugins/p/skills/t/assets/dashboard.css", CSS_BASE)
+
+
+def no_publish_css_edited(repo):  # allow: no publish script, CSS edited, skill bumped
+    _write(repo, "plugins/p/skills/t/assets/dashboard.css", CSS_EDITED)
+    _skill_md(repo, "p", "t", 4, body="changed")
+
+
+def both_base(repo):  # base: skills s and t each ship a dashboard
+    _dashboard(repo, "s")
+    _skill_md(repo, "p", "t", 3)
+    _dashboard(repo, "t")
+
+
+def both_css_edited(repo):  # both CSS edited, neither template bumped, both skills bumped
+    for skill in ("s", "t"):
+        _write(repo, f"plugins/p/skills/{skill}/assets/dashboard.css", CSS_EDITED)
+        _skill_md(repo, "p", skill, 4, body="changed")
 
 
 def _names(want, problems):
     """A substring must appear in the problems joined. A tuple (scope, subject) must appear
-    together in one problem, so the subject is checked against the scope it belongs to."""
+    together in one problem, so the subject is checked against the scope it belongs to. A list
+    takes one problem per entry, each matching its entry, and no other problem."""
     if isinstance(want, str):
         return want in " ".join(problems)
-    return any(all(part in msg for part in want) for msg in problems)
+    if isinstance(want, tuple):
+        return any(all(part in msg for part in want) for msg in problems)
+    left = list(problems)
+    for entry in want:
+        hit = next((msg for msg in left if _names(entry, [msg])), None)
+        if hit is None:
+            return False
+        left.remove(hit)
+    return not left
 
 
-# want_problem: False, True, a substring the problems must contain, or a tuple of parts one problem must contain
+# want_problem: False, True, a substring, a tuple of parts one problem must contain, or a list of those (one problem each, exactly)
 CASES = [
     ("a skill dir renamed + changed, no bump", rename_skill(3), "p/s -> p/s2 changed"),
     ("b skill dir renamed + changed, bumped", rename_skill(4), False),
@@ -162,9 +242,21 @@ CASES = [
     ("i skill moved in from outside plugins/*/skills/*, no bump", move_in_retired,
      "actionable-retired/SKILL.md -> p/r changed", retired_skill),
     ("j dashboard asset changed, skill bumped, TEMPLATE_VERSION not bumped", dashboard_css_no_template_bump,
-     ("p/s", "TEMPLATE_VERSION"), dashboard_base),
+     ("p/s changed", "TEMPLATE_VERSION"), dashboard_base),
     ("k dashboard asset changed, skill and TEMPLATE_VERSION bumped", dashboard_css_template_bump,
      False, dashboard_base),
+    ("F1 dashboard.css renamed to dashboard_old.css with one line edited, TEMPLATE_VERSION not bumped",
+     dashboard_css_renamed_and_edited, ("p/s changed", "TEMPLATE_VERSION"), dashboard_base),
+    ("F2 skill folder moved to s2, publish script rewritten past the rename threshold, TEMPLATE_VERSION not bumped",
+     skill_moved_and_template_rewritten, ("p/s2 changed", "TEMPLATE_VERSION"), dashboard_base),
+    ("allow: README beside the dashboard, skill bumped", readme_in_assets, False, dashboard_base),
+    ("allow: scheduled_prompt.md changed, skill bumped", scheduled_prompt_changed, False, scheduled_base),
+    ("allow: dashboard_old.css renamed into dashboard.css, content unchanged", css_renamed_into_dashboard,
+     False, legacy_css_base),
+    ("allow: skill with no publish_dashboard.py, dashboard.css edited, skill bumped", no_publish_css_edited,
+     False, no_publish_base),
+    ("both skills' dashboard CSS edited, neither template bumped: two problems", both_css_edited,
+     [("p/s changed", "TEMPLATE_VERSION"), ("p/t changed", "TEMPLATE_VERSION")], both_base),
 ]
 
 if __name__ == "__main__":
@@ -176,7 +268,7 @@ if __name__ == "__main__":
             errors.append(f"{name}: raised {e!r}")
             continue
         ok = bool(problems) == bool(want_problem) and (
-            not isinstance(want_problem, (str, tuple)) or _names(want_problem, problems))
+            not isinstance(want_problem, (str, tuple, list)) or _names(want_problem, problems))
         if not ok:
             failed.append(f"{name}: want problem={want_problem}, got {problems}")
     for line in failed:

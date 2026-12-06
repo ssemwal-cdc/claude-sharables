@@ -7,7 +7,7 @@ toolbar (skill `netsuite-approval-double-check`, assets `dashboard_template.html
 Sizes drawn: 390 wide and 1280 wide (the dashboard column is 980). `layout.py devices` reads
 "unknown" for this repo, so both sizes come from the brief. Themes: light and dark.
 
-Today's behaviour is the default (`building-port-keeps-behaviour`). Every rule but the two in item 1
+Today's behaviour is the default (the global port-keeps-behaviour rule: a fix keeps today's behaviour). Every rule but the two in item 1
 is copied from `dashboard.css` as it stands.
 
 1. Cap each toolbar group at the toolbar's width.
@@ -32,9 +32,11 @@ is copied from `dashboard.css` as it stands.
 4. An extra desktop cap on the vendor select (`max-width:22rem`). Mockup control: Desktop cap,
    with Hide option.
    Gain: a long name takes less of the first row at 1280. Loss: the search box shrinks to about
-   150px and Reset drops to its own row, so the toolbar grows a row. Departs from today's desktop
-   layout.
+   150px and Reset drops to its own row, so the toolbar grows a row.
+   Departs from: today's desktop toolbar, where the search box takes the row's free width.
    Pick: no.
+6. The mockup's selects carry `aria-label`. That is mockup-only: today's selects have none, and
+   `.tbl` is a bare span with no label association. Adding an accessible name is a separate fix.
 5. Show the full name on hover with a `title` on the vendor select.
    What: `dashboard.js` sets `vSel.title` to the chosen vendor's name. This is a script change,
    outside a CSS fix.

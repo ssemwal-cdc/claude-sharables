@@ -581,7 +581,7 @@ def _check_url(root, where, url, tag=None, attrs=None, own=""):
     """[(state, message)] for one load URL in a shell. tag is "script" or "link" for a tag, whose
     integrity and crossorigin are checked too. own is this shell's assets directory, repo-relative:
     a pin may name only a file there. Three states, never a boolean: a clone that cannot
-    answer is unknown, and a shallow clone is the routine case."""
+    answer is unknown. Outside CI that is a note; in CI it is a problem (see collect_problems)."""
     pm, out = PIN_URL.match(url), []
     if not pm:
         return [("fail", "%s: %r is not the pinned form https://cdn.jsdelivr.net/gh/ssemwal-cdc/"
@@ -893,6 +893,11 @@ def built_pages(sync=False):
     return problems, synced
 
 
+def _in_ci():
+    """True when GITHUB_ACTIONS or CI is set to "true"."""
+    return any(os.environ.get(k, "").lower() == "true" for k in ("GITHUB_ACTIONS", "CI"))
+
+
 def collect_problems(sync=False):
     """The one list of shared-block checks. --check and validate.py both call it, so a check added
     here runs in CI. Returns (problems, synced, seen, cdnjs pins, notes)."""
@@ -912,8 +917,15 @@ def collect_problems(sync=False):
     problems += check_onboarding_page()
     results = check_asset_pins()
     problems += [m for st, m in results if st == "fail"]
-    # unknown is a note, never a pass or a fail: a shallow clone cannot answer
-    notes = [m for st, m in results if st == "unknown" or "unpinned" in m]
+    # unknown is never a pass. Outside CI it is a note: a local shallow clone or a copy with no .git
+    # cannot answer. In CI every job checks out full history, so an unknown read there means the
+    # check could not read its input, and that is a problem (ci-unknown-is-red).
+    if _in_ci():
+        problems += ["%s (in CI this is a problem: the check could not read its input)" % m
+                     for st, m in results if st == "unknown"]
+        notes = [m for st, m in results if "unpinned" in m and st != "unknown"]
+    else:
+        notes = [m for st, m in results if st == "unknown" or "unpinned" in m]
     return problems, synced, seen, pins, notes
 
 # retired: see branch archive/actionable-retired, actionable-retired/scripts/shared_blocks.cut.py, review-only-mode

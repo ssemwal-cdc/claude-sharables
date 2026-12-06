@@ -1,0 +1,1 @@
+- netsuite-selects-no-label: The NetSuite toolbar selects have no accessible name. The .tbl text is not linked as a label. Source: PR 79 (NetSuite long vendor width), designer finding. Seen: 2026-12-06 x1
